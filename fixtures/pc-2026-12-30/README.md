@@ -73,7 +73,9 @@ tampilan monitor, kode produk, dan string OEM umum.
 ## Yang belum ada di fixture
 
 - Data mentah SATA/ATA (`IDENTIFY DEVICE`, `SMART READ DATA`): PC ini hanya punya
-  NVMe; membaca SMART SATA butuh hak administrator.
+  NVMe; membaca SMART SATA butuh hak administrator. Sejak CD-012 parser SATA
+  diuji dengan fixture tiruan di `fixtures/ata-tiruan/` (disusun dari tata
+  letak ATA8-ACS, bukan tangkapan perangkat).
 - EDID di sini hanya blok dasar 128 bita; blok ekstensi (CEA-861) belum ada.
 - Identify Namespace NVMe belum diambil; baru Identify Controller.
 

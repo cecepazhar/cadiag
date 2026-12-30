@@ -209,6 +209,59 @@ for p in &daftar {
   (alat bukti, bukan bagian produk). Nilai di PC uji (ADATA SX8200PNP) cocok
   dengan `Get-PhysicalDisk`: model, firmware `S0118C`, serial, jenis bus NVMe.
 
+## SATA/ATA (`ca-storage`)
+
+Tahap 2 (CD-012) menambah pembacaan SATA/ATA di crate yang sama:
+
+```rust
+let daftar = ca_storage::semua_ata()?;       // daftar kosong = PC tanpa ATA/SATA
+for p in &daftar {
+    println!("{} {:?} {:?} {:?}", p.perangkat, p.identitas, p.kesehatan, p.ambang);
+}
+```
+
+- `ata::urai_identitas`, `ata::urai_kesehatan`, dan `ata::urai_ambang` adalah
+  pengurai murni: IDENTIFY DEVICE, SMART READ DATA (`0xB0`/`0xD0`), dan SMART
+  READ THRESHOLDS (`0xB0`/`0xD1`), masing-masing 512 bita menurut ATA8-ACS.
+  Panjang yang salah menjadi `Galat::Panjang`; isi rusak tidak pernah membuat
+  panic. Checksum halaman (bita 511) diperiksa dan dilaporkan lewat
+  `checksum_sah`.
+- `ata::taskfile_identitas`, `taskfile_smart_data`, dan `taskfile_smart_ambang`
+  adalah satu-satunya bentuk perintah ATA yang bisa dibentuk crate ini: semuanya
+  PIO data-in (IDENTIFY `0xEC`, SMART `0xB0` dengan fitur `0xD0`/`0xD1` dan LBA
+  tengah `0x4F`/tinggi `0xC2`).
+- `atribut::SEMUA` adalah database atribut SMART yang disusun sendiri dari
+  konvensi nomor atribut ATA8-ACS (tidak disalin dari `drivedb.h` smartmontools
+  yang GPL). Tiap entri punya `id`, `kode`, nama Inggris, dan nama Indonesia.
+  Atribut khusus pabrikan (`0xE7`, `0xE9`, `0xF1`, `0xF2`) tidak dikarang
+  namanya: `atribut::baris` menampilkannya **mentah** (ID heksadesimal, nilai,
+  terburuk, ambang, nilai mentah 48 bit) sampai basis data pabrikan tersedia.
+- Satu pengendali dibawa sebagai `PengendaliAta { perangkat, identitas,
+  kesehatan, ambang }`; tiap bagian `Bacaan::Ada(nilai)` atau
+  `Bacaan::Tiada(alasan)`. `Ambang::gagal` menerapkan aturan ATA: ambang `0x00`
+  selalu lolos, `0xFE` tidak valid, `0xFF` selalu gagal, selain itu gagal bila
+  nilai bukan nol dan `nilai <= ambang`.
+- **Windows**: `\\.\PhysicalDriveN` dengan `BusType` ATA (3) atau SATA (11)
+  dibaca lewat `IOCTL_ATA_PASS_THROUGH` (`ATA_PASS_THROUGH_EX` + 512 bita data,
+  bendera `DRDY` dan `DATA_IN`). Karena CTL_CODE ioctl itu mensyaratkan hak baca
+  dan hak tulis, handle SMART dibuka dengan `AKSES_SMART` (hanya di `buka_smart`);
+  tidak ada bendera data-out, DMA, atau API tulis yang dipakai. Tanpa hak
+  administrator, `CreateFileW` gagal dan pengendali tetap masuk daftar dengan
+  alasan.
+- **Linux**: daftar `/sys/block/sd*` yang `device/vendor`-nya `ATA` (libata),
+  `File::open` (`O_RDONLY`), lalu `ioctl(SG_IO)` dengan CDB ATA PASS-THROUGH(16)
+  (`0x85`, PROTOCOL 4 PIO data-in, `SG_DXFER_FROM_DEV`). Jembatan USB-SATA dan
+  NVMe bukan bagian fungsi ini.
+- **Fixture**: `fixtures/ata-tiruan/` berisi HDD dan SSD 512 bita x 6 berkas
+  (IDENTIFY, SMART, ambang) yang disusun dari tata letak ATA8-ACS oleh
+  `fixtures/ata-tiruan/buat.mjs`; bukan tangkapan perangkat karena PC uji hanya
+  punya NVMe. SHA-256 dan rincian nilai ada di README foldernya.
+- `tests/tanpa_tulis.rs` memindai seluruh sumber (termasuk `ata.rs` dan
+  `atribut.rs`): tidak ada API/modus tulis, `AKSES_SMART` hanya dipakai
+  `buka_smart`, satu-satunya IOCTL ATA adalah `IOCTL_ATA_PASS_THROUGH`, dan CDB
+  Linux hanya arah dari perangkat.
+- `cargo run -p ca-storage --example sata` mencetak pembacaan PC ini apa adanya.
+
 ## Engine dan probe
 
 `crates/cadiag-probe` menetapkan trait `Probe` (satu probe mengisi satu bagian

@@ -1,15 +1,19 @@
-//! Pembacaan SMART NVMe dan data mentah storage lain untuk CADiag dan CADisk.
+//! Pembacaan SMART NVMe dan SATA/ATA mentah untuk CADiag dan CADisk.
 //!
 //! Crate ini tidak bergantung pada crate CADiag lain agar dapat dipakai ulang
-//! oleh CADisk. Tahap 2 (CD-011) memuat pembacaan NVMe: Identify Controller
-//! dan SMART/Health Information log, di Windows dan Linux.
+//! oleh CADisk. Tahap 2 memuat pembacaan NVMe (CD-011: Identify Controller dan
+//! SMART/Health Information log) dan SATA/ATA (CD-012: IDENTIFY DEVICE, SMART
+//! READ DATA, dan SMART READ THRESHOLDS), di Windows dan Linux.
 //!
 //! Prinsip:
 //!
-//! - Hanya membaca. Perangkat dibuka tanpa hak tulis: di Windows lewat
-//!   `CreateFileW` tanpa hak apa pun (atau `GENERIC_READ`), di Linux lewat
-//!   `File::open` (`O_RDONLY`). Tidak ada jalur tulis ke disk, MSR, SMBus,
-//!   atau firmware.
+//! - Hanya membaca. Di Windows perangkat NVMe dibuka lewat `CreateFileW`
+//!   tanpa hak apa pun (atau `GENERIC_READ`). Untuk SATA, `IOCTL_ATA_PASS_THROUGH`
+//!   menurut CTL_CODE-nya mensyaratkan hak baca dan hak tulis (`AKSES_SMART`),
+//!   tetapi perintah ATA yang dikirim hanya IDENTIFY DEVICE, SMART READ DATA,
+//!   dan SMART READ THRESHOLDS (semua PIO data-in, tanpa bendera data-out).
+//!   Di Linux `File::open` (`O_RDONLY`). Tidak ada jalur tulis ke disk, MSR,
+//!   SMBus, atau firmware.
 //! - Nilai yang tidak terbaca menjadi tidak tersedia dengan alasan, bukan 0
 //!   atau kosong. Nilai yang tidak dilaporkan pengendali (suhu 0 K, sensor 0)
 //!   menjadi `None`.
@@ -26,6 +30,8 @@
 
 mod galat;
 
+pub mod ata;
+pub mod atribut;
 pub mod nvme;
 
 #[cfg(windows)]
@@ -91,6 +97,30 @@ pub struct PengendaliNvme {
 /// bisa dibaca.
 pub fn semua_nvme() -> Result<Vec<PengendaliNvme>, Galat> {
     platform::semua()
+}
+
+/// Satu pengendali ATA/SATA yang ada di PC ini beserta hasil bacaannya.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PengendaliAta {
+    /// Nama perangkat: `PhysicalDriveN` di Windows, `/dev/sdX` di Linux.
+    pub perangkat: String,
+    /// IDENTIFY DEVICE.
+    pub identitas: Bacaan<ata::Identitas>,
+    /// SMART READ DATA.
+    pub kesehatan: Bacaan<ata::Kesehatan>,
+    /// SMART READ THRESHOLDS.
+    pub ambang: Bacaan<ata::Ambang>,
+}
+
+/// Semua pengendali ATA/SATA yang ada di PC ini.
+///
+/// Daftar kosong berarti PC tidak punya pengendali ATA/SATA (bukan galat).
+/// Galat hanya untuk kegagalan tingkat sistem, misalnya direktori sysfs Linux
+/// tidak bisa dibaca. Perangkat USB yang memakai jembatan SATA tidak termasuk
+/// di sini; setiap perangkat membawa ketiga bacaan masing-masing sehingga satu
+/// yang gagal tidak menghapus yang lain.
+pub fn semua_ata() -> Result<Vec<PengendaliAta>, Galat> {
+    platform::semua_ata()
 }
 
 #[cfg(test)]

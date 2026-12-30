@@ -21,8 +21,9 @@
 use std::ffi::c_void;
 use std::ptr;
 
+use crate::ata::{self, PANJANG_SMART};
 use crate::nvme::{self, CNS_CONTROLLER, LID_HEALTH, PANJANG_HEALTH, PANJANG_IDENTIFY};
-use crate::{Bacaan, Galat, PengendaliNvme};
+use crate::{Bacaan, Galat, PengendaliAta, PengendaliNvme};
 
 type Handle = *mut c_void;
 
@@ -56,6 +57,25 @@ const BUKA_YANG_ADA: u32 = 3;
 pub const AKSES_TANPA_HAK: u32 = 0;
 /// `GENERIC_READ`: hak baca saja.
 pub const AKSES_BACA: u32 = 0x8000_0000;
+
+/// `CTL_CODE(IOCTL_SCSI_BASE=0x04, fungsi 0x040B, METHOD_BUFFERED, akses baca|tulis)`:
+/// `IOCTL_ATA_PASS_THROUGH` (ntddscsi.h).
+const IOCTL_ATA_PASS_THROUGH: u32 = 0x0004_D02C;
+/// `ATA_FLAGS_DRDY_REQUIRED`: tunggu DRDY sebelum perintah dikirim.
+const BENDERA_DRDY: u16 = 0x0001;
+/// `ATA_FLAGS_DATA_IN`: data mengalir dari perangkat ke host.
+const BENDERA_DATA_IN: u16 = 0x0002;
+/// `BusTypeAta` (STORAGE_BUS_TYPE).
+const BUS_ATA: u32 = 3;
+/// `BusTypeSata`.
+const BUS_SATA: u32 = 11;
+/// Batas waktu satu perintah ATA, detik.
+const BATAS_WAKTU_SMART: u32 = 10;
+/// Hak baca + hak tulis. Menurut CTL_CODE-nya, `IOCTL_ATA_PASS_THROUGH`
+/// mensyaratkan hak baca dan hak tulis pada handle.
+/// Tidak ada data yang ditulis: perintah yang dikirim hanya task file baca
+/// (`ata::taskfile_*`, semua DATA-IN) dan tidak ada API tulis di crate ini.
+pub const AKSES_SMART: u32 = 0x8000_0000 | 0x4000_0000;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -290,6 +310,219 @@ pub fn semua() -> Result<Vec<PengendaliNvme>, Galat> {
     Ok(hasil)
 }
 
+/// `ATA_PASS_THROUGH_EX` (ntddscsi.h). `path_id`, `target_id`, dan `lun`
+/// diisi driver port. Ukuran 48 bita di x64 dan 40 bita di x86.
+#[repr(C)]
+#[allow(dead_code)]
+struct AtaLewat {
+    panjang: u16,
+    bendera: u16,
+    path_id: u8,
+    target_id: u8,
+    lun: u8,
+    cadangan_uchar: u8,
+    panjang_data: u32,
+    batas_waktu: u32,
+    cadangan_ulong: u32,
+    offset_data: usize,
+    task_file_sebelum: [u8; 8],
+    task_file_kini: [u8; 8],
+}
+
+/// `ATA_PASS_THROUGH_EX` diikuti buffer data 512 bita.
+///
+/// `kepala.offset_data` diisi `offset_of!(PaketAta, data)` sehingga driver
+/// menemukan buffer data di dalam SystemBuffer yang sama.
+#[repr(C)]
+struct PaketAta {
+    kepala: AtaLewat,
+    data: [u8; PANJANG_SMART],
+}
+
+/// Paket satu perintah ATA baca (DATA-IN, satu sektor).
+fn paket_ata(taskfile: &ata::Taskfile) -> PaketAta {
+    let [
+        fitur,
+        jumlah,
+        lba_rendah,
+        lba_tengah,
+        lba_tinggi,
+        perangkat,
+        perintah,
+    ] = *taskfile;
+    PaketAta {
+        kepala: AtaLewat {
+            panjang: u16::try_from(std::mem::size_of::<AtaLewat>()).unwrap_or(0),
+            bendera: BENDERA_DRDY | BENDERA_DATA_IN,
+            path_id: 0,
+            target_id: 0,
+            lun: 0,
+            cadangan_uchar: 0,
+            panjang_data: u32::try_from(PANJANG_SMART).unwrap_or(0),
+            batas_waktu: BATAS_WAKTU_SMART,
+            cadangan_ulong: 0,
+            offset_data: std::mem::offset_of!(PaketAta, data),
+            task_file_sebelum: [0; 8],
+            task_file_kini: [
+                fitur, jumlah, lba_rendah, lba_tengah, lba_tinggi, perangkat, perintah, 0,
+            ],
+        },
+        data: [0; PANJANG_SMART],
+    }
+}
+
+/// Membuka `\\.\PhysicalDriveN` dengan `AKSES_SMART` untuk pass-through ATA.
+///
+/// Menurut CTL_CODE-nya, `IOCTL_ATA_PASS_THROUGH` mensyaratkan hak baca dan
+/// hak tulis. Tidak ada data yang ditulis: satu-satunya perintah yang dikirim
+/// adalah task file baca dari `ata::taskfile_*` (DATA-IN).
+fn buka_smart(nomor: u32) -> Result<Handle, String> {
+    let nama = lebar(&format!("\\\\.\\PhysicalDrive{nomor}"));
+    // SAFETY: `nama` berakhiran nol dan hidup selama panggilan.
+    let h = unsafe {
+        CreateFileW(
+            nama.as_ptr(),
+            AKSES_SMART,
+            BAGI_BACA_TULIS,
+            ptr::null_mut(),
+            BUKA_YANG_ADA,
+            0,
+            ptr::null_mut(),
+        )
+    };
+    if !h.is_null() && h as isize != -1 {
+        Ok(h)
+    } else {
+        Err(pesan_galat(
+            &format!("PhysicalDrive{nomor} tidak bisa dibuka untuk SMART"),
+            std::io::Error::last_os_error(),
+        ))
+    }
+}
+
+/// Menjalankan satu perintah ATA baca dan mengembalikan 512 bita datanya.
+///
+/// Hanya `IOCTL_ATA_PASS_THROUGH` (buffered) yang dipakai, dengan bendera
+/// `DRDY` dan `DATA_IN`; tidak ada bendera DATA-OUT atau DMA.
+fn kirim_ata(h: Handle, taskfile: &ata::Taskfile) -> Result<[u8; PANJANG_SMART], String> {
+    let mut paket = paket_ata(taskfile);
+    let total = u32::try_from(std::mem::size_of::<PaketAta>())
+        .map_err(|_| "paket ATA terlalu besar".to_string())?;
+    let mut kembali = 0u32;
+    // SAFETY: `paket` milik kita, satu buffer untuk masuk dan keluar
+    // (METHOD_BUFFERED) dengan ukuran yang dikirim benar. `offset_data`
+    // menunjuk `data` di dalam buffer yang sama. Perintah yang dikirim hanya
+    // task file baca DATA-IN.
+    let ok = unsafe {
+        DeviceIoControl(
+            h,
+            IOCTL_ATA_PASS_THROUGH,
+            (&mut paket as *mut PaketAta).cast(),
+            total,
+            (&mut paket as *mut PaketAta).cast(),
+            total,
+            &mut kembali,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(pesan_galat(
+            "IOCTL_ATA_PASS_THROUGH",
+            std::io::Error::last_os_error(),
+        ));
+    }
+    // CurrentTaskFile bita 6 = register status: bit 0 = galat.
+    let status = paket.kepala.task_file_kini.get(6).copied().unwrap_or(0);
+    if status & 0x01 != 0 {
+        return Err(format!(
+            "perintah ATA ditolak perangkat, status {status:#04x}"
+        ));
+    }
+    let diterima = usize::try_from(paket.kepala.panjang_data).unwrap_or(0);
+    if diterima < PANJANG_SMART {
+        return Err(format!(
+            "hanya {diterima} dari {PANJANG_SMART} bita data ATA yang kembali"
+        ));
+    }
+    Ok(paket.data)
+}
+
+/// IDENTIFY DEVICE satu pengendali ATA.
+fn baca_identitas_ata(h: Handle) -> Bacaan<ata::Identitas> {
+    match kirim_ata(h, &ata::taskfile_identitas()) {
+        Ok(bit) => match ata::urai_identitas(&bit) {
+            Ok(i) => Bacaan::Ada(i),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    }
+}
+
+/// SMART READ DATA satu pengendali ATA.
+fn baca_smart(h: Handle) -> Bacaan<ata::Kesehatan> {
+    match kirim_ata(h, &ata::taskfile_smart_data()) {
+        Ok(bit) => match ata::urai_kesehatan(&bit) {
+            Ok(k) => Bacaan::Ada(k),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    }
+}
+
+/// SMART READ THRESHOLDS satu pengendali ATA.
+fn baca_ambang(h: Handle) -> Bacaan<ata::Ambang> {
+    match kirim_ata(h, &ata::taskfile_smart_ambang()) {
+        Ok(bit) => match ata::urai_ambang(&bit) {
+            Ok(a) => Bacaan::Ada(a),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    }
+}
+
+/// Semua `PhysicalDrive` berjenis bus ATA atau SATA di PC ini.
+///
+/// Drive yang tidak bisa dibuka atau bukan ATA/SATA dilewati. Bila handle
+/// SMART tidak bisa dibuka (misalnya tanpa hak administrator), pengendali
+/// tetap masuk daftar dengan alasan pada ketiga bacaannya.
+pub fn semua_ata() -> Result<Vec<PengendaliAta>, Galat> {
+    let mut hasil = Vec::new();
+    for nomor in 0..BATAS_DRIVE {
+        let Some(h) = buka(nomor) else {
+            continue;
+        };
+        let bus = jenis_bus(h);
+        tutup(h);
+        if !matches!(bus, Some(BUS_ATA) | Some(BUS_SATA)) {
+            continue;
+        }
+        let perangkat = format!("PhysicalDrive{nomor}");
+        let h = match buka_smart(nomor) {
+            Ok(h) => h,
+            Err(sebab) => {
+                hasil.push(PengendaliAta {
+                    perangkat,
+                    identitas: Bacaan::Tiada(sebab.clone()),
+                    kesehatan: Bacaan::Tiada(sebab.clone()),
+                    ambang: Bacaan::Tiada(sebab),
+                });
+                continue;
+            }
+        };
+        let identitas = baca_identitas_ata(h);
+        let kesehatan = baca_smart(h);
+        let ambang = baca_ambang(h);
+        tutup(h);
+        hasil.push(PengendaliAta {
+            perangkat,
+            identitas,
+            kesehatan,
+            ambang,
+        });
+    }
+    Ok(hasil)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,14 +536,75 @@ mod tests {
     }
 
     #[test]
-    fn hak_tulis_tidak_pernah_diminta() {
-        // Bit hak tulis Windows (0x4000_0000) tidak boleh ada di nilai akses.
+    fn hak_tulis_hanya_pada_akses_smart() {
+        // Bit hak tulis Windows (0x4000_0000) tidak boleh ada di nilai akses
+        // NVMe; hanya handle SMART (IOCTL_ATA_PASS_THROUGH) yang memintanya.
         const BIT_TULIS: u32 = 0x4000_0000;
         assert_eq!(AKSES_TANPA_HAK & BIT_TULIS, 0);
         assert_eq!(AKSES_BACA & BIT_TULIS, 0);
         assert_eq!(AKSES_BACA, 0x8000_0000);
-        // BIT_TULIS memang bit yang benar: 0xC000_0000 = baca + tulis.
-        assert_eq!(0xC000_0000 & BIT_TULIS, BIT_TULIS);
+        assert_eq!(AKSES_SMART, 0xC000_0000);
+        assert_eq!(AKSES_SMART & BIT_TULIS, BIT_TULIS);
+    }
+
+    #[test]
+    fn ukuran_struktur_ata_sesuai_header() {
+        // ATA_PASS_THROUGH_EX: 48 bita di x64, 40 bita di x86.
+        let ukuran_kepala = if cfg!(target_pointer_width = "64") {
+            48
+        } else {
+            40
+        };
+        assert_eq!(std::mem::size_of::<AtaLewat>(), ukuran_kepala);
+        assert_eq!(std::mem::offset_of!(PaketAta, data), ukuran_kepala);
+        assert_eq!(
+            std::mem::size_of::<PaketAta>(),
+            ukuran_kepala + PANJANG_SMART
+        );
+        assert_eq!(IOCTL_ATA_PASS_THROUGH, 0x0004_D02C);
+        assert_eq!(BUS_ATA, 3);
+        assert_eq!(BUS_SATA, 11);
+    }
+
+    #[test]
+    fn paket_ata_membawa_task_file_baca_saja() {
+        let p = paket_ata(&ata::taskfile_smart_data());
+        assert_eq!(
+            p.kepala.panjang,
+            u16::try_from(std::mem::size_of::<AtaLewat>()).unwrap_or(0)
+        );
+        assert_eq!(p.kepala.bendera, BENDERA_DRDY | BENDERA_DATA_IN);
+        // Bendera 0x0004 = DATA_OUT tidak boleh menyala.
+        assert_eq!(p.kepala.bendera & 0x0004, 0);
+        assert_eq!(p.kepala.panjang_data, 512);
+        assert_eq!(p.kepala.batas_waktu, 10);
+        assert_eq!(
+            p.kepala.task_file_kini,
+            [0xD0, 1, 0, 0x4F, 0xC2, 0xA0, 0xB0, 0]
+        );
+        // Offset data menunjuk buffer data di dalam paket yang sama.
+        assert_eq!(p.kepala.offset_data, std::mem::offset_of!(PaketAta, data));
+
+        let p = paket_ata(&ata::taskfile_identitas());
+        assert_eq!(p.kepala.task_file_kini, [0, 1, 0, 0, 0, 0xA0, 0xEC, 0]);
+        let p = paket_ata(&ata::taskfile_smart_ambang());
+        assert_eq!(
+            p.kepala.task_file_kini,
+            [0xD1, 1, 0, 0x4F, 0xC2, 0xA0, 0xB0, 0]
+        );
+    }
+
+    #[test]
+    fn semua_ata_membawa_nilai_atau_alasan() {
+        // PC uji hanya punya NVMe dan pembaca kartu USB, jadi daftar kosong
+        // sah. Yang tidak sah adalah galat atau bacaan tanpa nilai/alasan.
+        let daftar = semua_ata().unwrap_or_else(|e| panic!("tidak boleh galat: {e}"));
+        for p in &daftar {
+            assert!(!p.perangkat.is_empty());
+            assert!(p.identitas.nilai().is_some() || p.identitas.alasan().is_some());
+            assert!(p.kesehatan.nilai().is_some() || p.kesehatan.alasan().is_some());
+            assert!(p.ambang.nilai().is_some() || p.ambang.alasan().is_some());
+        }
     }
 
     #[test]

@@ -5,9 +5,11 @@
 //! untuk menulis.
 
 /// Seluruh sumber crate.
-const SUMBER: [(&str, &str); 6] = [
+const SUMBER: [(&str, &str); 8] = [
     ("src/lib.rs", include_str!("../src/lib.rs")),
     ("src/galat.rs", include_str!("../src/galat.rs")),
+    ("src/ata.rs", include_str!("../src/ata.rs")),
+    ("src/atribut.rs", include_str!("../src/atribut.rs")),
     ("src/nvme.rs", include_str!("../src/nvme.rs")),
     ("src/win.rs", include_str!("../src/win.rs")),
     ("src/linux.rs", include_str!("../src/linux.rs")),
@@ -54,13 +56,58 @@ fn sumber_masih_memakai_buka_baca_saja() {
     let linux = include_str!("../src/linux.rs");
     assert!(linux.contains("File::open"));
     assert!(!linux.contains("File::create"));
-    // IOCTL yang dipakai hanya pembacaan.
-    for (nama, isi) in SUMBER {
-        assert!(
-            !isi.contains("IOCTL_ATA_PASS_THROUGH"),
-            "{nama} memuat IOCTL tulis/perintah passthrough ATA"
-        );
+}
+
+#[test]
+fn perintah_ata_hanya_baca() {
+    let win = include_str!("../src/win.rs");
+    let linux = include_str!("../src/linux.rs");
+    let ata = include_str!("../src/ata.rs");
+
+    // Satu-satunya IOCTL ATA adalah IOCTL_ATA_PASS_THROUGH (buffered), bukan
+    // versi DIRECT, bukan SCSI pass-through, dan tidak ada SMART tulis.
+    assert!(win.contains("IOCTL_ATA_PASS_THROUGH"));
+    for larangan in [
+        "IOCTL_ATA_PASS_THROUGH_DIRECT",
+        "IOCTL_SCSI_PASS_THROUGH",
+        "SMART_SEND_DRIVE_COMMAND",
+        "SMART_RCV_DRIVE_DATA",
+        "BENDERA_DATA_OUT",
+        "BENDERA_DMA",
+        "BENDERA_48BIT",
+    ] {
+        assert!(!win.contains(larangan), "win.rs memuat {larangan:?}");
     }
+    // Handle SMART meminta hak tulis karena CTL_CODE ioctl-nya menuntutnya;
+    // hanya fungsi buka_smart yang memakai konstanta itu.
+    assert!(win.contains("AKSES_SMART: u32 = 0x8000_0000 | 0x4000_0000"));
+    assert!(win.contains("fn buka_smart("));
+    let sebelum_uji = win.split("#[cfg(test)]").next().unwrap_or("");
+    assert_eq!(
+        sebelum_uji.matches("AKSES_SMART").count(),
+        3,
+        "AKSES_SMART hanya boleh muncul di deklarasi, dokumennya, dan buka_smart"
+    );
+
+    // Modul ata hanya bisa membentuk dua perintah ATA, keduanya baca.
+    assert!(ata.contains("PERINTAH_IDENTIFY: u8 = 0xEC"));
+    assert!(ata.contains("PERINTAH_SMART: u8 = 0xB0"));
+    for larangan in [
+        "DOWNLOAD_MICROCODE",
+        "SECURITY_ERASE",
+        "SANITIZE",
+        "SET_FEATURES",
+        "DATA_OUT",
+    ] {
+        assert!(!ata.contains(larangan), "ata.rs memuat {larangan:?}");
+    }
+
+    // Linux: SG_IO hanya arah dari perangkat, CDB hanya ATA PASS-THROUGH(16)
+    // PIO data-in.
+    assert!(linux.contains("SG_DXFER_FROM_DEV"));
+    assert!(!linux.contains("SG_DXFER_TO_DEV"));
+    assert!(linux.contains("fn cdb_ata16("));
+    assert!(linux.contains("0x85"));
 }
 
 #[test]

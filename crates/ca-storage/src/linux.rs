@@ -11,17 +11,19 @@
 //! Daftar pengendali diambil dari `/sys/class/nvme/nvmeN`; nama itu sama
 //! dengan simpul `/dev/nvmeN` untuk perintah Admin tingkat pengendali.
 
-use std::ffi::c_int;
+use std::ffi::{c_int, c_void};
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::raw::c_ulong;
 use std::path::Path;
+use std::ptr;
 
+use crate::ata::{self, PANJANG_SMART};
 use crate::nvme::{
     self, NSID_PENGENDALI, OPCODE_GET_LOG_PAGE, OPCODE_IDENTIFY, PANJANG_HEALTH, PANJANG_IDENTIFY,
     cdw10_identify, cdw10_log_health,
 };
-use crate::{Bacaan, Galat, PengendaliNvme};
+use crate::{Bacaan, Galat, PengendaliAta, PengendaliNvme};
 
 /// `_IOWR('N', 0x41, struct nvme_admin_cmd)`: `NVME_IOCTL_ADMIN_CMD` (linux/nvme_ioctl.h).
 /// Nilainya `0xC0484E41` untuk struct 72 bita di jalur 64 bit.
@@ -176,6 +178,242 @@ fn baca_satu(nomor: u32, simpul: &Path) -> PengendaliNvme {
     }
 }
 
+// ---------------------------------------------------------------------------
+// ATA/SATA
+// ---------------------------------------------------------------------------
+
+/// `SG_IO` (include/scsi/sg.h).
+const SG_IO: c_ulong = 0x2285;
+/// `SG_DXFER_FROM_DEV`: data mengalir dari perangkat ke host.
+const SG_DXFER_FROM_DEV: c_int = -3;
+/// `interface_id` untuk SCSI generic.
+const INTERFACE_SG: c_int = 0x53;
+/// Panjang CDB ATA PASS-THROUGH(16).
+const PANJANG_CDB_ATA: u8 = 16;
+/// Panjang buffer sense SCSI.
+const PANJANG_SENSE: usize = 32;
+/// Batas waktu SG_IO, milidetik.
+const BATAS_WAKTU_SG: u32 = 10_000;
+/// Folder sysfs untuk disk blok.
+const FOLDER_BLOK: &str = "/sys/block";
+
+/// `struct sg_io_hdr` (include/scsi/sg.h): 88 bita di jalur 64 bit, 64 bita
+/// di jalur 32 bit.
+#[repr(C)]
+#[allow(dead_code)]
+struct SgIoHdr {
+    interface_id: c_int,
+    dxfer_direction: c_int,
+    cmd_len: u8,
+    mx_sb_len: u8,
+    iovec_count: u16,
+    dxfer_len: u32,
+    dxferp: *mut c_void,
+    cmdp: *const u8,
+    sbp: *mut u8,
+    timeout: u32,
+    flags: u32,
+    pack_id: c_int,
+    usr_ptr: *mut c_void,
+    status: u8,
+    masked_status: u8,
+    msg_status: u8,
+    sb_len_wr: u8,
+    host_status: u16,
+    driver_status: u16,
+    resid: c_int,
+    duration: u32,
+    info: u32,
+}
+
+/// CDB ATA PASS-THROUGH(16) untuk satu task file baca.
+///
+/// Bita 1: PROTOCOL 4 (PIO data-in) di bit 4:1, EXTEND 0. Bita 2: T_DIR = 1
+/// (dari perangkat), BYT_BLOK = 1 (blok 512 bita), T_LENGTH = 2 (memakai medan
+/// SECTOR_COUNT). Bita 3..14 mengikuti ATA16: fitur, jumlah sektor, LBA
+/// rendah/tengah/tinggi, perangkat, perintah; hanya bita rendah yang diisi.
+fn cdb_ata16(taskfile: &ata::Taskfile) -> [u8; 16] {
+    let [
+        fitur,
+        jumlah,
+        lba_rendah,
+        lba_tengah,
+        lba_tinggi,
+        perangkat,
+        perintah,
+    ] = *taskfile;
+    [
+        0x85,
+        4 << 1,
+        0x0E,
+        0,
+        fitur,
+        0,
+        jumlah,
+        0,
+        lba_rendah,
+        0,
+        lba_tengah,
+        0,
+        lba_tinggi,
+        perangkat,
+        perintah,
+        0,
+    ]
+}
+
+/// Satu perintah ATA baca lewat `SG_IO` pada handle yang sudah dibuka.
+///
+/// Arah data hanya `SG_DXFER_FROM_DEV`; tidak ada CDB arah ke perangkat.
+fn perintah_ata(file: &File, taskfile: &ata::Taskfile) -> Result<[u8; PANJANG_SMART], String> {
+    let cdb = cdb_ata16(taskfile);
+    let mut data = [0u8; PANJANG_SMART];
+    let mut sense = [0u8; PANJANG_SENSE];
+    let dxfer_len = u32::try_from(data.len()).map_err(|_| "buffer terlalu besar".to_string())?;
+    let mx_sb_len = u8::try_from(PANJANG_SENSE).unwrap_or(0);
+    let mut hdr = SgIoHdr {
+        interface_id: INTERFACE_SG,
+        dxfer_direction: SG_DXFER_FROM_DEV,
+        cmd_len: PANJANG_CDB_ATA,
+        mx_sb_len,
+        iovec_count: 0,
+        dxfer_len,
+        dxferp: data.as_mut_ptr().cast(),
+        cmdp: cdb.as_ptr(),
+        sbp: sense.as_mut_ptr(),
+        timeout: BATAS_WAKTU_SG,
+        flags: 0,
+        pack_id: 0,
+        usr_ptr: ptr::null_mut(),
+        status: 0,
+        masked_status: 0,
+        msg_status: 0,
+        sb_len_wr: 0,
+        host_status: 0,
+        driver_status: 0,
+        resid: 0,
+        duration: 0,
+        info: 0,
+    };
+    // SAFETY: `file` adalah deskriptor terbuka selama panggilan; `hdr` milik
+    // kita dengan tata letak `sg_io_hdr`; `dxferp`, `cmdp`, dan `sbp` menunjuk
+    // buffer lokal yang hidup selama panggilan dan panjangnya sesuai
+    // `dxfer_len`, `cmd_len`, dan `mx_sb_len`. Arah data hanya dari perangkat.
+    let rc = unsafe { ioctl(file.as_raw_fd(), SG_IO, &mut hdr as *mut SgIoHdr) };
+    if rc != 0 {
+        return Err(format!(
+            "SG_IO ATA PASS-THROUGH gagal: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    if hdr.status != 0 || hdr.host_status != 0 || hdr.driver_status != 0 {
+        return Err(format!(
+            "perintah ATA ditolak: status {:#04x}, host {:#06x}, driver {:#06x}",
+            hdr.status, hdr.host_status, hdr.driver_status
+        ));
+    }
+    if hdr.resid > 0 {
+        return Err(format!("data ATA kurang {} bita", hdr.resid));
+    }
+    Ok(data)
+}
+
+/// Nama disk SCSI di `/sys/block`: `sd` diikuti satu atau lebih huruf kecil.
+fn nama_sd(nama: &str) -> bool {
+    nama.strip_prefix("sd")
+        .is_some_and(|sisa| !sisa.is_empty() && sisa.chars().all(|c| c.is_ascii_lowercase()))
+}
+
+/// Apakah `<sysfs>/<disk>/device/vendor` menyebut `ATA` (libata).
+fn vendor_ata(disk: &Path) -> bool {
+    std::fs::read_to_string(disk.join("device/vendor"))
+        .map(|v| v.trim() == "ATA")
+        .unwrap_or(false)
+}
+
+/// Semua pengendali ATA/SATA di PC ini.
+///
+/// Daftar diambil dari `/sys/block/sd*` yang vendor SCSI-nya `ATA` (libata).
+/// Pembaca kartu dan jembatan USB-SATA bukan bagian fungsi ini.
+pub fn semua_ata() -> Result<Vec<PengendaliAta>, Galat> {
+    semua_ata_di(Path::new(FOLDER_BLOK), Path::new(FOLDER_DEV))
+}
+
+/// Satu pembacaan dengan folder sysfs dan folder perangkat yang bisa diganti
+/// untuk uji.
+fn semua_ata_di(sysfs_blok: &Path, dev: &Path) -> Result<Vec<PengendaliAta>, Galat> {
+    let isi = match std::fs::read_dir(sysfs_blok) {
+        Ok(isi) => isi,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(Galat::Sistem(format!(
+                "{} tidak terbaca: {e}",
+                sysfs_blok.display()
+            )));
+        }
+    };
+    let mut nama: Vec<String> = Vec::new();
+    for entri in isi {
+        let entri = entri.map_err(|e| {
+            Galat::Sistem(format!("isi {} tidak terbaca: {e}", sysfs_blok.display()))
+        })?;
+        let nama_entri = entri.file_name().to_string_lossy().to_string();
+        if nama_sd(&nama_entri) && vendor_ata(&sysfs_blok.join(&nama_entri)) {
+            nama.push(nama_entri);
+        }
+    }
+    nama.sort();
+    let mut hasil = Vec::new();
+    for n in nama {
+        let simpul = dev.join(&n);
+        hasil.push(baca_satu_ata(simpul.display().to_string(), &simpul));
+    }
+    Ok(hasil)
+}
+
+/// Membaca satu pengendali ATA dari simpul perangkatnya.
+fn baca_satu_ata(nama: String, simpul: &Path) -> PengendaliAta {
+    let file = match File::open(simpul) {
+        Ok(f) => f,
+        Err(e) => {
+            let alasan = format!("{} tidak bisa dibuka: {e}", simpul.display());
+            return PengendaliAta {
+                perangkat: nama,
+                identitas: Bacaan::Tiada(alasan.clone()),
+                kesehatan: Bacaan::Tiada(alasan.clone()),
+                ambang: Bacaan::Tiada(alasan),
+            };
+        }
+    };
+    let identitas = match perintah_ata(&file, &ata::taskfile_identitas()) {
+        Ok(bit) => match ata::urai_identitas(&bit) {
+            Ok(i) => Bacaan::Ada(i),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    };
+    let kesehatan = match perintah_ata(&file, &ata::taskfile_smart_data()) {
+        Ok(bit) => match ata::urai_kesehatan(&bit) {
+            Ok(k) => Bacaan::Ada(k),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    };
+    let ambang = match perintah_ata(&file, &ata::taskfile_smart_ambang()) {
+        Ok(bit) => match ata::urai_ambang(&bit) {
+            Ok(a) => Bacaan::Ada(a),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    };
+    PengendaliAta {
+        perangkat: nama,
+        identitas,
+        kesehatan,
+        ambang,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,6 +486,124 @@ mod tests {
         // Di PC uji ini (tanpa NVMe) daftar kosong; di mesin ber-NVMe, isinya
         // harus terbaca lengkap. Keduanya sah, yang tidak sah adalah galat.
         let daftar = semua().unwrap_or_else(|e| panic!("tidak boleh galat: {e}"));
+        for p in daftar {
+            assert!(
+                p.identitas.nilai().is_some() || p.identitas.alasan().is_some(),
+                "alasan harus menyertai yang tidak tersedia"
+            );
+        }
+    }
+
+    #[test]
+    fn ukuran_sg_io_hdr_sesuai_header() {
+        // sg_io_hdr: 88 bita di jalur 64 bit, 64 bita di jalur 32 bit.
+        let harus = if cfg!(target_pointer_width = "64") {
+            88
+        } else {
+            64
+        };
+        assert_eq!(std::mem::size_of::<SgIoHdr>(), harus);
+        assert_eq!(SG_IO, 0x2285);
+        assert_eq!(SG_DXFER_FROM_DEV, -3);
+        assert_eq!(INTERFACE_SG, i32::from(b'S'));
+        assert_eq!(PANJANG_CDB_ATA, 16);
+    }
+
+    #[test]
+    fn cdb_ata16_membawa_task_file_baca() {
+        let cdb = cdb_ata16(&ata::taskfile_smart_data());
+        assert_eq!(cdb.first().copied(), Some(0x85));
+        // PROTOCOL 4 (PIO data-in), EXTEND 0.
+        assert_eq!(cdb.get(1).copied(), Some(4 << 1));
+        // T_DIR = 1 (dari perangkat), BYT_BLOK = 1, T_LENGTH = 2.
+        assert_eq!(cdb.get(2).copied(), Some(0x0E));
+        // Fitur 0xD0, jumlah sektor 1, LBA rendah 0, tengah 0x4F, tinggi 0xC2.
+        assert_eq!(cdb.get(4).copied(), Some(0xD0));
+        assert_eq!(cdb.get(6).copied(), Some(1));
+        assert_eq!(cdb.get(8).copied(), Some(0));
+        assert_eq!(cdb.get(10).copied(), Some(0x4F));
+        assert_eq!(cdb.get(12).copied(), Some(0xC2));
+        assert_eq!(cdb.get(13).copied(), Some(0xA0));
+        assert_eq!(cdb.get(14).copied(), Some(0xB0));
+        // Bita tinggi register tidak dipakai (EXTEND 0).
+        for posisi in [3usize, 5, 7, 9, 11] {
+            assert_eq!(cdb.get(posisi).copied(), Some(0), "bita {posisi}");
+        }
+        let cdb = cdb_ata16(&ata::taskfile_identitas());
+        assert_eq!(cdb.get(4).copied(), Some(0));
+        assert_eq!(cdb.get(6).copied(), Some(1));
+        assert_eq!(cdb.get(8).copied(), Some(0));
+        assert_eq!(cdb.get(10).copied(), Some(0));
+        assert_eq!(cdb.get(12).copied(), Some(0));
+        assert_eq!(cdb.get(14).copied(), Some(0xEC));
+        let cdb = cdb_ata16(&ata::taskfile_smart_ambang());
+        assert_eq!(cdb.get(4).copied(), Some(0xD1));
+        assert_eq!(cdb.get(14).copied(), Some(0xB0));
+    }
+
+    #[test]
+    fn nama_sd_hanya_disk_scsi() {
+        assert!(nama_sd("sda"));
+        assert!(nama_sd("sdz"));
+        assert!(nama_sd("sdaa"));
+        assert!(!nama_sd("sd"));
+        assert!(!nama_sd("sda1"));
+        assert!(!nama_sd("nvme0n1"));
+        assert!(!nama_sd("sr0"));
+        assert!(!nama_sd("SDA"));
+    }
+
+    #[test]
+    fn sysfs_ata_tiruan_hanya_vendor_ata() {
+        let akar = std::env::temp_dir().join(format!("ca-storage-ata-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&akar);
+        let blok = akar.join("block");
+        let dev = akar.join("dev");
+        let buat_vendor = |nama: &str, isi: &str| {
+            let device = blok.join(nama).join("device");
+            std::fs::create_dir_all(&device).is_ok()
+                && std::fs::write(device.join("vendor"), isi).is_ok()
+        };
+        if !buat_vendor("sda", "ATA     \n")
+            || !std::fs::create_dir_all(blok.join("sdb").join("device")).is_ok()
+            || !std::fs::write(blok.join("sdb").join("device/vendor"), "USB     \n").is_ok()
+            || !std::fs::create_dir_all(&dev).is_ok()
+        {
+            panic!("folder uji harus bisa dibuat");
+        }
+        // Entri tanpa berkas vendor dan entri non-sd harus dilewati.
+        let _ = std::fs::create_dir_all(blok.join("sdc"));
+        let _ = std::fs::create_dir_all(blok.join("nvme0n1"));
+        let hasil = semua_ata_di(&blok, &dev).unwrap_or_else(|e| panic!("tidak boleh galat: {e}"));
+        assert_eq!(hasil.len(), 1);
+        let p = hasil.first().unwrap_or_else(|| panic!("satu entri"));
+        assert!(p.perangkat.ends_with("/sda"), "perangkat: {}", p.perangkat);
+        assert!(p.identitas.nilai().is_none());
+        assert!(
+            p.identitas
+                .alasan()
+                .is_some_and(|a| a.contains("tidak bisa dibuka")),
+            "alasan: {:?}",
+            p.identitas.alasan()
+        );
+        assert!(p.kesehatan.alasan().is_some());
+        assert!(p.ambang.alasan().is_some());
+        let _ = std::fs::remove_dir_all(&akar);
+    }
+
+    #[test]
+    fn syfs_ata_tanpa_disk_menjadi_daftar_kosong() {
+        let kosong = Path::new("/tidak-ada-ca-storage-ata-uji");
+        let hasil =
+            semua_ata_di(kosong, kosong).unwrap_or_else(|e| panic!("tidak boleh galat: {e}"));
+        assert!(hasil.is_empty());
+    }
+
+    #[test]
+    fn ata_terbaca_di_linux() {
+        // Daftar kosong sah di mesin tanpa SATA (PC uji ini); yang tidak sah
+        // adalah galat atau bacaan tanpa nilai/alasan.
+        let daftar = semua_ata().unwrap_or_else(|e| panic!("tidak boleh galat: {e}"));
         for p in daftar {
             assert!(
                 p.identitas.nilai().is_some() || p.identitas.alasan().is_some(),
