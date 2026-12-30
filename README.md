@@ -170,6 +170,45 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
   dibaca root.
 - Slot memori yang dilaporkan hanya modul terpasang (Size ≠ 0).
 
+## NVMe (ca-storage)
+
+`crates/ca-storage` adalah crate bersama untuk CADiag dan CADisk: tidak
+bergantung pada crate CADiag lain dan hanya memakai `std` (tanpa dependensi
+pihak ketiga). Tahap 2 (CD-011) berisi pembacaan NVMe:
+
+```rust
+let daftar = ca_storage::semua_nvme()?;      // daftar kosong = PC tanpa NVMe
+for p in &daftar {
+    println!("{} {:?} {:?}", p.nomor, p.identitas, p.kesehatan);
+}
+```
+
+- `nvme::urai_identitas` dan `nvme::urai_kesehatan` adalah pengurai murni:
+  Identify Controller (4096 bita) dan SMART/Health Information log LID `0x02`
+  (512 bita) menurut NVMe Base Specification 1.4. Panjang yang salah menjadi
+  `Galat::Panjang`; isi rusak tidak pernah membuat panic.
+- Nilai yang tidak dilaporkan pengendali menjadi `None`, bukan 0: suhu 0 K,
+  sensor bernilai 0, serta `serial`/`model`/`firmware` yang kosong.
+- 1 satuan Data Units Read/Written = 1000 × 512 bita (`bita_terbaca()`,
+  `bita_tertulis()`); suhu kelvin menjadi Celsius lewat `suhu_c()`.
+- Satu pengendali dibawa sebagai `PengendaliNvme { nomor, identitas, kesehatan }`;
+  tiap bagian `Bacaan::Ada(nilai)` atau `Bacaan::Tiada(alasan)`, sehingga
+  Identify yang gagal tidak menghapus SMART dan sebaliknya.
+- **Windows**: `\\.\PhysicalDriveN` dibuka lewat `CreateFileW` tanpa hak
+  (akses 0, cadangan `GENERIC_READ`), lalu `IOCTL_STORAGE_QUERY_PROPERTY` dengan
+  `StorageAdapterProtocolSpecificProperty` + `STORAGE_PROTOCOL_SPECIFIC_DATA`
+  (`ProtocolTypeNvme`, `NVMeDataTypeIdentify` CNS 1 dan `NVMeDataTypeLogPage`
+  LID 2). Hanya `PhysicalDrive` ber-`BusType` NVMe (17) yang diambil.
+- **Linux**: `File::open` (`O_RDONLY`) pada `/dev/nvmeN` lalu
+  `ioctl(NVME_IOCTL_ADMIN_CMD)`; daftar `nvmeN` dari `/sys/class/nvme`.
+- Tidak ada jalur tulis: `tests/tanpa_tulis.rs` memindai sumber crate untuk
+  API dan modus buka tulis, memastikan `CreateFileW`/`File::open` dipakai
+  tanpa bit tulis, dan memastikan `Cargo.toml` tidak bergantung pada crate
+  CADiag.
+- `cargo run -p ca-storage --example nvme` mencetak pembacaan PC ini apa adanya
+  (alat bukti, bukan bagian produk). Nilai di PC uji (ADATA SX8200PNP) cocok
+  dengan `Get-PhysicalDisk`: model, firmware `S0118C`, serial, jenis bus NVMe.
+
 ## Engine dan probe
 
 `crates/cadiag-probe` menetapkan trait `Probe` (satu probe mengisi satu bagian
