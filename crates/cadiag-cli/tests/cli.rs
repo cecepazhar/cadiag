@@ -45,10 +45,7 @@ const BAGIAN: [&str; 11] = [
     "crash",
 ];
 
-const PERINTAH_GRATIS_TAHAP_1: [&[&str]; 17] = [
-    &["summary"],
-    &["cpu"],
-    &["ram"],
+const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 14] = [
     &["gpu"],
     &["storage"],
     &["battery"],
@@ -117,28 +114,47 @@ fn bantuan_ikut_bahasa_pilihan() -> Result<(), Galat> {
     Ok(())
 }
 
+/// Doctor boleh keluar 0 (bagian yang punya pembaca terbaca) atau 3 (ada
+/// bagian yang butuh hak administrator, misalnya tabel DMI di Linux tanpa root).
+fn kode_doctor(kode: Option<i32>) -> bool {
+    matches!(kode, Some(0) | Some(3))
+}
+
 #[test]
-fn doctor_manusia_keluar_0_dan_menyebut_sebelas_bagian() -> Result<(), Galat> {
+fn doctor_manusia_menyebut_sebelas_bagian_dan_status() -> Result<(), Galat> {
     let hasil = jalankan(&["--lang", "id", "doctor"])?;
-    assert_eq!(hasil.kode, Some(0));
+    assert!(kode_doctor(hasil.kode), "kode doctor {:?}", hasil.kode);
     assert!(hasil.err.is_empty());
     assert!(hasil.out.contains("Hak administrator:"));
     assert!(hasil.out.contains("Bahasa: Indonesia (id)"));
-    assert!(
-        hasil
-            .out
-            .contains("Terbaca 0 dari 11 bagian; 11 tidak tersedia.")
-    );
+    assert!(hasil.out.contains("dari 11 bagian"));
     for bagian in BAGIAN {
         assert!(hasil.out.contains(bagian), "doctor tidak menyebut {bagian}");
     }
+    // Sejak CD-007, CPU dan OS terbaca di Windows dan Linux.
+    assert!(
+        hasil
+            .out
+            .lines()
+            .any(|b| b.starts_with("cpu") && b.contains("terbaca")),
+        "cpu harus terbaca:\n{}",
+        hasil.out
+    );
+    assert!(
+        hasil
+            .out
+            .lines()
+            .any(|b| b.starts_with("os") && b.contains("terbaca")),
+        "os harus terbaca:\n{}",
+        hasil.out
+    );
     Ok(())
 }
 
 #[test]
 fn doctor_json_terurai_dan_lengkap() -> Result<(), Galat> {
     let hasil = jalankan(&["--lang", "id", "doctor", "--json"])?;
-    assert_eq!(hasil.kode, Some(0));
+    assert!(kode_doctor(hasil.kode), "kode doctor {:?}", hasil.kode);
     assert!(hasil.err.is_empty());
     let nilai = nilai_json(&hasil)?;
     assert_eq!(
@@ -153,18 +169,16 @@ fn doctor_json_terurai_dan_lengkap() -> Result<(), Galat> {
     assert!(nilai.get("elevated").and_then(|v| v.as_bool()).is_some());
 
     let ringkasan = nilai.get("summary");
-    assert_eq!(
-        ringkasan
-            .and_then(|v| v.get("readable"))
-            .and_then(|v| v.as_u64()),
-        Some(0)
-    );
-    assert_eq!(
-        ringkasan
-            .and_then(|v| v.get("unavailable"))
-            .and_then(|v| v.as_u64()),
-        Some(11)
-    );
+    let terbaca = ringkasan
+        .and_then(|v| v.get("readable"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let tidak = ringkasan
+        .and_then(|v| v.get("unavailable"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    assert_eq!(terbaca + tidak, BAGIAN.len() as u64);
+    assert!(terbaca >= 2, "cpu dan os minimal terbaca, dapat {terbaca}");
 
     let bagian = nilai
         .get("sections")
@@ -173,32 +187,59 @@ fn doctor_json_terurai_dan_lengkap() -> Result<(), Galat> {
     assert_eq!(bagian.len(), BAGIAN.len());
     for (entri, nama) in bagian.iter().zip(BAGIAN) {
         assert_eq!(entri.get("name").and_then(|v| v.as_str()), Some(nama));
-        assert_eq!(
-            entri.get("status").and_then(|v| v.as_str()),
-            Some("unavailable")
-        );
-        assert_eq!(
-            entri.get("reason").and_then(|v| v.as_str()),
-            Some("belum ada pembaca untuk bagian ini")
+        let status = entri.get("status").and_then(|v| v.as_str()).unwrap_or("");
+        assert!(
+            status == "ok" || status == "unavailable",
+            "status {nama}: {status}"
         );
     }
+    let cari = |nama: &str| -> Option<&serde_json::Value> {
+        bagian
+            .iter()
+            .find(|e| e.get("name").and_then(|v| v.as_str()) == Some(nama))
+    };
+    assert_eq!(
+        cari("cpu")
+            .and_then(|e| e.get("status"))
+            .and_then(|v| v.as_str()),
+        Some("ok")
+    );
+    assert_eq!(
+        cari("os")
+            .and_then(|e| e.get("status"))
+            .and_then(|v| v.as_str()),
+        Some("ok")
+    );
+    assert_eq!(
+        cari("gpu")
+            .and_then(|e| e.get("status"))
+            .and_then(|v| v.as_str()),
+        Some("unavailable")
+    );
+    assert_eq!(
+        cari("gpu")
+            .and_then(|e| e.get("reason"))
+            .and_then(|v| v.as_str()),
+        Some("belum ada pembaca untuk bagian ini")
+    );
     Ok(())
 }
 
 #[test]
 fn doctor_json_bahasa_inggris() -> Result<(), Galat> {
     let hasil = jalankan(&["doctor", "--json", "--lang=EN"])?;
-    assert_eq!(hasil.kode, Some(0));
+    assert!(kode_doctor(hasil.kode));
     let nilai = nilai_json(&hasil)?;
     assert_eq!(nilai.get("language").and_then(|v| v.as_str()), Some("en"));
-    let pertama = nilai
+    let gpu = nilai
         .get("sections")
         .and_then(|v| v.as_array())
-        .and_then(|a| a.first());
+        .and_then(|a| {
+            a.iter()
+                .find(|e| e.get("name").and_then(|v| v.as_str()) == Some("gpu"))
+        });
     assert_eq!(
-        pertama
-            .and_then(|v| v.get("reason"))
-            .and_then(|v| v.as_str()),
+        gpu.and_then(|v| v.get("reason")).and_then(|v| v.as_str()),
         Some("no reader for this section yet")
     );
     Ok(())
@@ -238,8 +279,8 @@ fn perintah_pro_keluar_4_dan_menyebut_lisensi() -> Result<(), Galat> {
 }
 
 #[test]
-fn perintah_gratis_tahap_1_keluar_10_dan_json() -> Result<(), Galat> {
-    for perintah in PERINTAH_GRATIS_TAHAP_1 {
+fn perintah_gratis_tanpa_pembaca_keluar_10_dan_json() -> Result<(), Galat> {
+    for perintah in PERINTAH_GRATIS_BELUM_ADA {
         let mut args = perintah.to_vec();
         args.push("--json");
         let hasil = jalankan(&args)?;
@@ -326,8 +367,135 @@ fn bahasa_lingkungan_dipakai_tanpa_bendera() -> Result<(), Galat> {
     assert!(hasil.err.contains("perintah belum disebut"));
 
     let doctor = jalankan_dengan_env(&["doctor"], &[("LANG", "id_ID.UTF-8")])?;
-    assert_eq!(doctor.kode, Some(0));
+    assert!(kode_doctor(doctor.kode), "kode doctor {:?}", doctor.kode);
     assert!(doctor.out.contains("Hak administrator:"));
+    Ok(())
+}
+
+#[test]
+fn cpu_json_terurai_dan_berisi_data_nyata() -> Result<(), Galat> {
+    let hasil = jalankan(&["cpu", "--json"])?;
+    assert_eq!(hasil.kode, Some(0), "cpu harus terbaca: {:?}", hasil.err);
+    assert!(hasil.err.is_empty());
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.section/1")
+    );
+    assert_eq!(nilai.get("section").and_then(|v| v.as_str()), Some("cpu"));
+    assert_eq!(nilai.get("status").and_then(|v| v.as_str()), Some("ok"));
+    let data = nilai.get("data").ok_or("data cpu tidak ada")?;
+    let vendor = data
+        .get("vendor")
+        .and_then(|v| v.get("value"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    assert!(!vendor.is_empty(), "vendor harus terisi");
+    assert_eq!(
+        data.get("vendor")
+            .and_then(|v| v.get("quality"))
+            .and_then(|v| v.as_str()),
+        Some("dilaporkan")
+    );
+    assert_eq!(
+        data.get("logical_cores")
+            .and_then(|v| v.get("quality"))
+            .and_then(|v| v.as_str()),
+        Some("terukur")
+    );
+    let inti = data
+        .get("physical_cores")
+        .and_then(|v| v.get("value"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    assert!(inti >= 1);
+    let fitur = data
+        .get("instruction_sets")
+        .and_then(|v| v.get("value"))
+        .and_then(|v| v.as_array())
+        .ok_or("instruction_sets bukan array")?;
+    assert!(fitur.iter().any(|f| f.as_str() == Some("sse2")));
+    Ok(())
+}
+
+#[test]
+fn ram_json_dugaan_channel_selalu_perkiraan() -> Result<(), Galat> {
+    let hasil = jalankan(&["ram", "--json"])?;
+    assert!(
+        matches!(hasil.kode, Some(0) | Some(3)),
+        "kode ram {:?}: {}",
+        hasil.kode,
+        hasil.err
+    );
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(nilai.get("section").and_then(|v| v.as_str()), Some("ram"));
+    if hasil.kode == Some(0) {
+        let data = nilai.get("data").ok_or("data ram tidak ada")?;
+        let channel = data.get("channels_estimated").ok_or("channels tidak ada")?;
+        if channel.get("value").and_then(|v| v.as_u64()).is_some() {
+            assert_eq!(
+                channel.get("quality").and_then(|v| v.as_str()),
+                Some("perkiraan"),
+                "jumlah channel harus selalu perkiraan"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn summary_json_memuat_empat_bagian() -> Result<(), Galat> {
+    let hasil = jalankan(&["summary", "--json", "--lang", "en"])?;
+    assert!(
+        matches!(hasil.kode, Some(0) | Some(1) | Some(3)),
+        "kode summary {:?}",
+        hasil.kode
+    );
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.summary/1")
+    );
+    assert_eq!(nilai.get("language").and_then(|v| v.as_str()), Some("en"));
+    let bagian = nilai
+        .get("sections")
+        .and_then(|v| v.as_object())
+        .ok_or("sections bukan objek")?;
+    for nama in ["cpu", "ram", "board", "os"] {
+        let isi = bagian.get(nama).ok_or("bagian tidak ada")?;
+        let status = isi.get("status").and_then(|v| v.as_str()).unwrap_or("");
+        assert!(
+            status == "ok" || status == "unavailable",
+            "{nama}: {status}"
+        );
+    }
+    assert_eq!(
+        bagian
+            .get("cpu")
+            .and_then(|v| v.get("status"))
+            .and_then(|v| v.as_str()),
+        Some("ok")
+    );
+    assert_eq!(
+        bagian
+            .get("os")
+            .and_then(|v| v.get("status"))
+            .and_then(|v| v.as_str()),
+        Some("ok")
+    );
+    Ok(())
+}
+
+#[test]
+fn cpu_manusia_mengikuti_bahasa() -> Result<(), Galat> {
+    let id = jalankan(&["--lang", "id", "cpu"])?;
+    assert_eq!(id.kode, Some(0));
+    assert!(id.out.contains("Pembuat:"));
+    assert!(id.out.contains("(dilaporkan)"));
+    let en = jalankan(&["--lang", "en", "cpu"])?;
+    assert_eq!(en.kode, Some(0));
+    assert!(en.out.contains("Vendor:"));
+    assert!(en.out.contains("(reported)"));
     Ok(())
 }
 

@@ -5,6 +5,11 @@
 //! panic, serta deteksi hak administrator [`adalah_admin`]. Backend pembaca
 //! nyata ditambahkan di tugas bagian data (CD-007 ke atas).
 //!
+//! Tahap 2 (CD-007): parser SMBIOS sendiri ([`smbios`]) dan pembaca CPUID
+//! ([`cpuid`]); probe CPU ([`cpu`]), RAM ([`ram`]), board/BIOS ([`papan`]), dan
+//! sistem operasi ([`sistem`]); sumber data Windows ([`plat_windows`]) dan
+//! Linux ([`plat_linux`]).
+//!
 //! Aturan yang dijaga crate ini:
 //!
 //! - Batas waktu baku tiap bagian [`BATAS_BAKU`] = 5 detik.
@@ -16,6 +21,8 @@
 
 #![deny(unsafe_code)]
 
+pub mod cpu;
+pub mod cpuid;
 mod hak;
 #[cfg(unix)]
 mod hak_unix;
@@ -23,8 +30,29 @@ mod hak_unix;
 #[allow(unsafe_code)]
 mod hak_windows;
 mod jalankan;
+mod nilai;
+pub mod papan;
+#[cfg(not(any(windows, target_os = "linux")))]
+mod plat_lain;
+#[cfg(not(any(windows, target_os = "linux")))]
+use plat_lain as plat;
+#[cfg(target_os = "linux")]
+mod plat_linux;
+#[cfg(target_os = "linux")]
+use plat_linux as plat;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod plat_windows;
+#[cfg(windows)]
+use plat_windows as plat;
 mod probe;
+mod probes;
+pub mod ram;
+pub mod sistem;
+pub mod smbios;
+mod tabel;
 
 pub use hak::adalah_admin;
 pub use jalankan::{BATAS_BAKU, Gagal, HasilProbe, SebabGagal, jalankan_semua};
 pub use probe::{Bagian, DataBagian, Konteks, Probe};
+pub use probes::{ProbeCpu, ProbeOs, ProbePapan, ProbeRam, probe_tahap2};

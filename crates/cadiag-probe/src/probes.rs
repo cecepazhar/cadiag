@@ -1,0 +1,105 @@
+//! Probe tahap 2: CPU, RAM, board/BIOS, dan sistem operasi.
+//!
+//! Keempat probe ini mengisi bagian `cpu`, `ram`, `board`, dan `os`. Di Linux,
+//! probe RAM dan board butuh hak administrator karena tabel DMI di sysfs hanya
+//! bisa dibaca root; di Windows `GetSystemFirmwareTable` bisa dibaca tanpa hak
+//! administrator.
+
+use std::sync::Arc;
+
+use cadiag_model::Reason;
+
+use crate::cpu::baca_cpu;
+use crate::papan::baca_papan;
+use crate::probe::{Bagian, DataBagian, Konteks, Probe};
+use crate::ram::baca_ram;
+use crate::sistem::baca_os;
+
+/// Benar bila tabel SMBIOS di platform ini hanya bisa dibaca administrator.
+const SMBIOS_BUTUH_ADMIN: bool = cfg!(target_os = "linux");
+
+/// Probe bagian CPU (CPUID + soket SMBIOS).
+pub struct ProbeCpu;
+
+impl Probe for ProbeCpu {
+    fn bagian(&self) -> Bagian {
+        Bagian::Cpu
+    }
+
+    fn nama(&self) -> &'static str {
+        "cpu-cpuid"
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Cpu(baca_cpu()?))
+    }
+}
+
+/// Probe bagian RAM (SMBIOS tipe 17 + total dari OS).
+pub struct ProbeRam;
+
+impl Probe for ProbeRam {
+    fn bagian(&self) -> Bagian {
+        Bagian::Ram
+    }
+
+    fn nama(&self) -> &'static str {
+        "ram-smbios"
+    }
+
+    fn butuh_admin(&self) -> bool {
+        SMBIOS_BUTUH_ADMIN
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Ram(baca_ram()?))
+    }
+}
+
+/// Probe bagian board dan BIOS (SMBIOS tipe 0 dan 2).
+pub struct ProbePapan;
+
+impl Probe for ProbePapan {
+    fn bagian(&self) -> Bagian {
+        Bagian::Board
+    }
+
+    fn nama(&self) -> &'static str {
+        "papan-smbios"
+    }
+
+    fn butuh_admin(&self) -> bool {
+        SMBIOS_BUTUH_ADMIN
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Board(baca_papan()?))
+    }
+}
+
+/// Probe bagian sistem operasi.
+pub struct ProbeOs;
+
+impl Probe for ProbeOs {
+    fn bagian(&self) -> Bagian {
+        Bagian::Os
+    }
+
+    fn nama(&self) -> &'static str {
+        "os-sistem"
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Os(baca_os()?))
+    }
+}
+
+/// Semua probe tahap 2, urut seperti bagian snapshot.
+pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
+    vec![
+        Arc::new(ProbeCpu),
+        Arc::new(ProbeRam),
+        Arc::new(ProbePapan),
+        Arc::new(ProbeOs),
+    ]
+}

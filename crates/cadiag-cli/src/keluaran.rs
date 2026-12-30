@@ -6,6 +6,7 @@
 
 use std::fmt::Write as _;
 
+use cadiag_model::{Board, Cpu, Os, Ram, Section};
 use cadiag_rules::{Bahasa, Teks};
 use serde::Serialize;
 
@@ -192,6 +193,66 @@ pub fn dokter_manusia(laporan: &LaporanDokter) -> String {
         );
     }
     teks
+}
+
+/// Skema JSON keluaran satu bagian (`cpu`, `ram`).
+pub const SKEMA_BAGIAN: &str = "cadiag.section/1";
+
+/// Skema JSON keluaran `summary`.
+pub const SKEMA_RINGKASAN: &str = "cadiag.summary/1";
+
+/// Keluaran JSON satu bagian: sampul tetap + status/data bagian.
+///
+/// Bentuk `data` sama dengan isi bagian snapshot (`cadiag.snapshot/1`);
+/// bagian yang gagal berisi `status` dan `reason` tanpa `data`.
+pub fn bagian_json<T: Serialize>(
+    nama: &str,
+    bagian: &Section<T>,
+    versi: &str,
+    bahasa: Bahasa,
+) -> Result<String, serde_json::Error> {
+    let mut isi = serde_json::Map::new();
+    isi.insert("schema".into(), SKEMA_BAGIAN.into());
+    isi.insert("tool_version".into(), versi.into());
+    isi.insert("language".into(), bahasa.kode().into());
+    isi.insert("section".into(), nama.into());
+    match bagian {
+        Section::Ready { data } => {
+            isi.insert("status".into(), "ok".into());
+            isi.insert("data".into(), serde_json::to_value(data)?);
+        }
+        Section::Unavailable { reason } => {
+            isi.insert("status".into(), "unavailable".into());
+            isi.insert("reason".into(), reason.as_str().into());
+        }
+    }
+    let mut teks = serde_json::to_string_pretty(&serde_json::Value::Object(isi))?;
+    teks.push('\n');
+    Ok(teks)
+}
+
+/// Keluaran JSON `summary`: empat bagian dalam satu dokumen.
+pub fn ringkasan_json(
+    cpu: &Section<Cpu>,
+    ram: &Section<Ram>,
+    papan: &Section<Board>,
+    os: &Section<Os>,
+    versi: &str,
+    bahasa: Bahasa,
+) -> Result<String, serde_json::Error> {
+    let mut bagian = serde_json::Map::new();
+    bagian.insert("cpu".into(), serde_json::to_value(cpu)?);
+    bagian.insert("ram".into(), serde_json::to_value(ram)?);
+    bagian.insert("board".into(), serde_json::to_value(papan)?);
+    bagian.insert("os".into(), serde_json::to_value(os)?);
+    let mut isi = serde_json::Map::new();
+    isi.insert("schema".into(), SKEMA_RINGKASAN.into());
+    isi.insert("tool_version".into(), versi.into());
+    isi.insert("language".into(), bahasa.kode().into());
+    isi.insert("sections".into(), serde_json::Value::Object(bagian));
+    let mut teks = serde_json::to_string_pretty(&serde_json::Value::Object(isi))?;
+    teks.push('\n');
+    Ok(teks)
 }
 
 /// Galat dalam JSON.

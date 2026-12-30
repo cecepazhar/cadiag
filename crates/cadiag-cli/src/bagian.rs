@@ -1,0 +1,266 @@
+//! Perintah data `cpu`, `ram`, dan `summary` (FR-01, FR-02, FR-03).
+//!
+//! Setiap perintah menjalankan probe bagiannya lewat penjalan yang sama dengan
+//! `doctor` (batas waktu 5 detik per bagian, isolasi panic, pemeriksaan hak
+//! administrator). Bagian yang gagal menjadi `unavailable` dengan alasan;
+//! perintah tetap mencetak hasilnya dan memberi kode keluar:
+//!
+//! - `0`: semua bagian yang diminta terbaca.
+//! - `1`: ada bagian yang tidak tersedia (bukan karena hak administrator).
+//! - `3`: ada bagian yang butuh hak administrator.
+//! - `10`: argumen atau keluaran gagal.
+
+use std::io::Write;
+use std::sync::Arc;
+
+use cadiag_model::{Board, Cpu, Os, Ram, Reason, Section};
+use cadiag_probe::{
+    BATAS_BAKU, Bagian, DataBagian, HasilProbe, Konteks, Probe, ProbeCpu, ProbeOs, ProbePapan,
+    ProbeRam, SebabGagal, adalah_admin, jalankan_semua,
+};
+use cadiag_rules::Bahasa;
+
+use crate::keluaran;
+use crate::kode::KodeKeluar;
+use crate::perintah::VERSI;
+use crate::tampilan;
+
+/// Menjalankan probe yang diberikan dengan hak administrator proses ini.
+fn jalankan_probe(probes: Vec<Arc<dyn Probe>>) -> Vec<HasilProbe> {
+    let konteks = Konteks {
+        elevated: adalah_admin(),
+    };
+    jalankan_semua(&probes, &konteks, BATAS_BAKU)
+}
+
+/// Mengambil satu bagian dari hasil probe menjadi [`Section`].
+fn ekstrak<T: Clone>(
+    hasil: &[HasilProbe],
+    bagian: Bagian,
+    ambil: fn(&DataBagian) -> Option<&T>,
+) -> Section<T> {
+    match hasil.iter().find(|h| h.bagian() == bagian) {
+        Some(HasilProbe::Terbaca(data)) => match ambil(data.as_ref()) {
+            Some(isi) => Section::ready(isi.clone()),
+            None => Section::unavailable(Reason::dari_teks(
+                "probe mengembalikan data untuk bagian lain",
+            )),
+        },
+        Some(HasilProbe::Gagal(gagal)) => {
+            Section::unavailable(Reason::dari_teks(gagal.sebab.teks()))
+        }
+        None => Section::unavailable(Reason::dari_teks("probe bagian ini tidak dijalankan")),
+    }
+}
+
+fn ke_cpu(hasil: &[HasilProbe]) -> Section<Cpu> {
+    ekstrak(hasil, Bagian::Cpu, |d| match d {
+        DataBagian::Cpu(c) => Some(c),
+        _ => None,
+    })
+}
+
+fn ke_ram(hasil: &[HasilProbe]) -> Section<Ram> {
+    ekstrak(hasil, Bagian::Ram, |d| match d {
+        DataBagian::Ram(r) => Some(r),
+        _ => None,
+    })
+}
+
+fn ke_papan(hasil: &[HasilProbe]) -> Section<Board> {
+    ekstrak(hasil, Bagian::Board, |d| match d {
+        DataBagian::Board(b) => Some(b),
+        _ => None,
+    })
+}
+
+fn ke_os(hasil: &[HasilProbe]) -> Section<Os> {
+    ekstrak(hasil, Bagian::Os, |d| match d {
+        DataBagian::Os(o) => Some(o),
+        _ => None,
+    })
+}
+
+/// Kode keluar dari hasil probe: hak lebih dulu, lalu kelengkapan bagian.
+fn kode_hasil(hasil: &[HasilProbe], bagian: &[Bagian]) -> KodeKeluar {
+    let butuh_hak = hasil.iter().any(|h| match h {
+        HasilProbe::Gagal(gagal) => {
+            bagian.contains(&gagal.bagian) && matches!(gagal.sebab, SebabGagal::TanpaIzin { .. })
+        }
+        HasilProbe::Terbaca(_) => false,
+    });
+    if butuh_hak {
+        return KodeKeluar::ButuhHak;
+    }
+    let lengkap = bagian.iter().all(|b| {
+        hasil
+            .iter()
+            .any(|h| h.bagian() == *b && matches!(h, HasilProbe::Terbaca(_)))
+    });
+    if lengkap {
+        KodeKeluar::Sehat
+    } else {
+        KodeKeluar::Peringatan
+    }
+}
+
+/// Menulis teks hasil; kesalahan tulis menjadi kode 10.
+fn keluarkan(
+    kode: KodeKeluar,
+    teks: Result<String, serde_json::Error>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    match teks {
+        Ok(t) => {
+            if out.write_all(t.as_bytes()).is_err() {
+                return KodeKeluar::GalatProgram;
+            }
+            kode
+        }
+        Err(e) => {
+            let _ = writeln!(err, "cadiag: {e}");
+            KodeKeluar::GalatProgram
+        }
+    }
+}
+
+/// Teks manusia untuk satu bagian: isi bila terbaca, alasan bila tidak.
+fn manusia_bagian<T>(
+    bagian: &Section<T>,
+    judul: &str,
+    isi: fn(&T, &str, Bahasa) -> String,
+    bahasa: Bahasa,
+) -> String {
+    match bagian {
+        Section::Ready { data } => isi(data, VERSI, bahasa),
+        Section::Unavailable { reason } => {
+            tampilan::bagian_tidak_tersedia(judul, VERSI, reason.as_str(), bahasa)
+        }
+    }
+}
+
+/// Menjalankan `cadiag cpu`.
+pub fn jalankan_cpu(
+    bahasa: Bahasa,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    let hasil = jalankan_probe(vec![Arc::new(ProbeCpu)]);
+    let bagian = ke_cpu(&hasil);
+    let teks = if json {
+        keluaran::bagian_json("cpu", &bagian, VERSI, bahasa)
+    } else {
+        Ok(manusia_bagian(
+            &bagian,
+            "cpu",
+            tampilan::cpu_manusia,
+            bahasa,
+        ))
+    };
+    keluarkan(kode_hasil(&hasil, &[Bagian::Cpu]), teks, out, err)
+}
+
+/// Menjalankan `cadiag ram`.
+pub fn jalankan_ram(
+    bahasa: Bahasa,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    let hasil = jalankan_probe(vec![Arc::new(ProbeRam)]);
+    let bagian = ke_ram(&hasil);
+    let teks = if json {
+        keluaran::bagian_json("ram", &bagian, VERSI, bahasa)
+    } else {
+        Ok(manusia_bagian(
+            &bagian,
+            "ram",
+            tampilan::ram_manusia,
+            bahasa,
+        ))
+    };
+    keluarkan(kode_hasil(&hasil, &[Bagian::Ram]), teks, out, err)
+}
+
+/// Menjalankan `cadiag summary`: CPU, RAM, board/BIOS, dan OS.
+pub fn jalankan_ringkasan(
+    bahasa: Bahasa,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    let hasil = jalankan_probe(vec![
+        Arc::new(ProbeCpu),
+        Arc::new(ProbeRam),
+        Arc::new(ProbePapan),
+        Arc::new(ProbeOs),
+    ]);
+    let cpu = ke_cpu(&hasil);
+    let ram = ke_ram(&hasil);
+    let papan = ke_papan(&hasil);
+    let os = ke_os(&hasil);
+    let teks = if json {
+        keluaran::ringkasan_json(&cpu, &ram, &papan, &os, VERSI, bahasa)
+    } else {
+        Ok(tampilan::ringkasan_manusia(
+            &cpu, &ram, &papan, &os, VERSI, bahasa,
+        ))
+    };
+    keluarkan(
+        kode_hasil(
+            &hasil,
+            &[Bagian::Cpu, Bagian::Ram, Bagian::Board, Bagian::Os],
+        ),
+        teks,
+        out,
+        err,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_dan_ram_terbaca_lewat_perintah() {
+        let mut out: Vec<u8> = Vec::new();
+        let mut err: Vec<u8> = Vec::new();
+        let kode = jalankan_cpu(Bahasa::Indonesia, false, &mut out, &mut err);
+        assert_eq!(
+            kode,
+            KodeKeluar::Sehat,
+            "err: {}",
+            String::from_utf8_lossy(&err)
+        );
+        let teks = String::from_utf8_lossy(&out);
+        assert!(teks.contains("CADiag"));
+        assert!(teks.contains("Model:"));
+        assert!(err.is_empty());
+    }
+
+    #[test]
+    fn ringkasan_json_memuat_empat_bagian() -> Result<(), Box<dyn std::error::Error>> {
+        let mut out: Vec<u8> = Vec::new();
+        let mut err: Vec<u8> = Vec::new();
+        let kode = jalankan_ringkasan(Bahasa::Inggris, true, &mut out, &mut err);
+        assert!(matches!(
+            kode,
+            KodeKeluar::Sehat | KodeKeluar::Peringatan | KodeKeluar::ButuhHak
+        ));
+        let nilai: serde_json::Value = serde_json::from_slice(&out)?;
+        assert_eq!(
+            nilai.get("schema").and_then(|v| v.as_str()),
+            Some(keluaran::SKEMA_RINGKASAN)
+        );
+        let bagian = nilai
+            .get("sections")
+            .and_then(|v| v.as_object())
+            .ok_or("sections bukan objek")?;
+        for nama in ["cpu", "ram", "board", "os"] {
+            assert!(bagian.contains_key(nama), "{nama} harus ada");
+        }
+        Ok(())
+    }
+}

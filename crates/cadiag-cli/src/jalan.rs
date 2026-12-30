@@ -19,6 +19,7 @@ use cadiag_probe::adalah_admin;
 use cadiag_rules::{Bahasa, Teks};
 use clap::error::ErrorKind;
 
+use crate::bagian;
 use crate::bahasa;
 use crate::dokter;
 use crate::keluaran;
@@ -58,6 +59,9 @@ where
 
     match perintah {
         Perintah::Doctor => jalankan_dokter(bahasa, json, out, err),
+        Perintah::Cpu => bagian::jalankan_cpu(bahasa, json, out, err),
+        Perintah::Ram => bagian::jalankan_ram(bahasa, json, out, err),
+        Perintah::Summary => bagian::jalankan_ringkasan(bahasa, json, out, err),
         lain => {
             let nama = lain.nama();
             let galat = match lain.paket() {
@@ -234,20 +238,44 @@ mod tests {
     }
 
     #[test]
-    fn doctor_manusia_keluar_0_dan_menyebut_semua_bagian() {
+    fn doctor_manusia_menyebut_semua_bagian_dan_statusnya() {
         let (kode, out, err) = jalan(&["--lang", "id", "doctor"]);
-        assert_eq!(kode, KodeKeluar::Sehat);
+        assert!(
+            matches!(kode, KodeKeluar::Sehat | KodeKeluar::ButuhHak),
+            "kode doctor: {}",
+            kode.kode()
+        );
         assert!(err.is_empty());
-        assert!(out.contains("Terbaca 0 dari 11 bagian"));
+        assert!(out.contains("dari 11 bagian"));
         for bagian in cadiag_probe::Bagian::SEMUA {
             assert!(out.contains(bagian.kunci()));
         }
+        // Sejak CD-007 CPU dan OS selalu punya pembaca di Windows dan Linux.
+        assert!(
+            out.lines()
+                .any(|b| b.starts_with("cpu") && b.contains("terbaca")),
+            "cpu harus terbaca:\n{out}"
+        );
+        assert!(
+            out.lines()
+                .any(|b| b.starts_with("os") && b.contains("terbaca")),
+            "os harus terbaca:\n{out}"
+        );
+        // Bagian yang belum punya pembaca tetap menyebut alasannya.
+        assert!(
+            out.lines()
+                .any(|b| b.starts_with("gpu") && b.contains("belum ada pembaca"))
+        );
     }
 
     #[test]
     fn doctor_json_keluar_0_dan_bisa_diurai() -> Result<(), Box<dyn std::error::Error>> {
         let (kode, out, err) = jalan(&["doctor", "--json"]);
-        assert_eq!(kode, KodeKeluar::Sehat);
+        assert!(
+            matches!(kode, KodeKeluar::Sehat | KodeKeluar::ButuhHak),
+            "kode doctor: {}",
+            kode.kode()
+        );
         assert!(err.is_empty());
         let nilai: serde_json::Value = serde_json::from_str(&out)?;
         assert_eq!(
@@ -260,7 +288,7 @@ mod tests {
     #[test]
     fn doctor_bahasa_inggris_lewat_lang() {
         let (kode, out, err) = jalan(&["doctor", "--lang", "en"]);
-        assert_eq!(kode, KodeKeluar::Sehat);
+        assert!(matches!(kode, KodeKeluar::Sehat | KodeKeluar::ButuhHak));
         assert!(err.is_empty());
         assert!(out.contains("Administrator rights"));
         assert!(out.contains("no reader for this section yet"));
@@ -293,7 +321,7 @@ mod tests {
 
     #[test]
     fn perintah_free_belum_ada_keluar_10() {
-        let (kode, out, err) = jalan(&["--lang", "id", "cpu"]);
+        let (kode, out, err) = jalan(&["--lang", "id", "gpu"]);
         assert_eq!(kode, KodeKeluar::GalatProgram);
         assert!(out.is_empty());
         assert!(err.contains("belum diimplementasikan"));

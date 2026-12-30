@@ -17,12 +17,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bagian;
 pub mod bahasa;
 pub mod dokter;
 pub mod jalan;
 pub mod keluaran;
 pub mod kode;
 pub mod perintah;
+pub mod tampilan;
 
 pub use dokter::{BarisDokter, LaporanDokter, StatusBagian};
 pub use jalan::jalankan;

@@ -73,6 +73,33 @@ Controller dan SMART/Health log. Serial, UUID, MAC, IP, dan nama PC diganti
 dengan nilai sintetis yang sama panjang; checksum EDID dihitung ulang. `scrub`
 gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/`.
 
+## Sumber data tahap 2: CPU, RAM, board/BIOS, OS
+
+`crates/cadiag-probe` membaca empat bagian pertama dari data nyata:
+
+| Bagian | Sumber | Mutu |
+|---|---|---|
+| `cpu` | CPUID daun 0, 1, 4, 7, 0xB, 0x16 (tanpa OS, tanpa hak khusus); soket dari SMBIOS tipe 4; jumlah thread logis dari `available_parallelism` | CPUID `dilaporkan`, cache `terukur`, thread logis `terukur` |
+| `ram` | SMBIOS tipe 17 (slot, kapasitas, kecepatan, jenis, pembuat) dan tipe 16; cadangan total dari OS | `dilaporkan`; total dari OS `terukur`; **jumlah channel selalu `perkiraan`** |
+| `board` | SMBIOS tipe 2 (board) dan tipe 0 (BIOS) | `dilaporkan` |
+| `os` | Windows: registry `CurrentVersion` + `RtlGetVersion`; Linux: `/etc/os-release` + `/proc/sys/kernel/osrelease` | `dilaporkan` |
+
+- Parser SMBIOS dan pembaca CPUID ditulis sendiri di `smbios.rs` dan `cpuid.rs`
+  (tanpa crate luar, tanpa `unsafe`). Data terpotong tidak membuat parser gagal
+  total: struktur yang utuh dikembalikan, `terpotong` bernilai benar, dan
+  `berakhir` bernilai salah bila penanda tipe 127 tidak ditemukan.
+- Sumber Windows: `GetSystemFirmwareTable('RSMB')` (SMBIOS),
+  `GlobalMemoryStatusEx` (total RAM cadangan), `RtlGetVersion` dan registry
+  (nomor versi dan tanggal pemasangan). Sumber Linux: sysfs
+  `/sys/firmware/dmi/tables/DMI`, `/proc/meminfo`, `/etc/os-release`.
+- Jumlah channel diturunkan dari pola lokasi slot (`ChannelA-DIMM0` →
+  kanal `A`). Bila polanya tidak dikenali, nilainya tidak tersedia dengan
+  alasan; nilainya tidak pernah bermutu selain `perkiraan`.
+- Di Windows keempat probe berjalan tanpa hak administrator. Di Linux probe RAM
+  dan board butuh hak administrator karena berkas DMI di sysfs hanya bisa
+  dibaca root.
+- Slot memori yang dilaporkan hanya modul terpasang (Size ≠ 0).
+
 ## Engine dan probe
 
 `crates/cadiag-probe` menetapkan trait `Probe` (satu probe mengisi satu bagian
@@ -111,20 +138,28 @@ diberikan pemanggil lewat `Sampul`.
 02-Arsitektur bagian 7 (`summary`, `cpu`, `ram`, `gpu`, `storage`, `battery`,
 `ports`, `sensors`, `software`, `test cpu|ram|audio|speed`, `inspect`, `report`,
 `history`, `crash`, `verify-hw`, `ai`, `license`, `agent enroll|status|run`,
-`tui`, `doctor`). Tahap 1 (CD-006) baru `doctor` yang berjalan.
+`tui`, `doctor`). Yang berjalan sejak CD-007: `doctor`, `cpu`, `ram`, dan
+`summary` (CPU, RAM, board/BIOS, OS).
 
 ```sh
 cargo run -p cadiag-cli -- doctor
-cargo run -p cadiag-cli -- doctor --json
-cargo run -p cadiag-cli -- --lang en doctor
+cargo run -p cadiag-cli -- cpu --json
+cargo run -p cadiag-cli -- --lang en summary
 ```
 
 - **`doctor`** menjalankan probe yang terpasang lalu melaporkan tiap bagian
-  snapshot: terbaca, atau tidak tersedia beserta alasannya. Belum ada backend
-  pembaca (CD-007 ke atas), jadi sekarang semua bagian dilaporkan
-  "belum ada pembaca untuk bagian ini". Tanpa `--json` keluarannya tabel;
-  dengan `--json` skemanya `cadiag.doctor/1` (`sections` berisi `name`,
-  `status`, `reason`; `summary` berisi `readable`, `unavailable`).
+  snapshot: terbaca, atau tidak tersedia beserta alasannya. Bagian yang belum
+  punya pembaca dilaporkan "belum ada pembaca untuk bagian ini". Tanpa `--json`
+  keluarannya tabel; dengan `--json` skemanya `cadiag.doctor/1` (`sections`
+  berisi `name`, `status`, `reason`; `summary` berisi `readable`,
+  `unavailable`).
+- **`cpu`**, **`ram`** keluar sebagai satu bagian: `cadiag.section/1` dengan
+  `section`, `status` (`ok`/`unavailable`), lalu `data` atau `reason`. Bentuk
+  `data` sama dengan isi bagian snapshot.
+- **`summary`** mengeluarkan empat bagian (`cpu`, `ram`, `board`, `os`) dalam
+  `cadiag.summary/1`; tiap bagian berbentuk `{status, data|reason}`.
+- Pada keluaran manusia, setiap nilai ditulis bersama mutunya (`terukur`,
+  `dilaporkan`, `perkiraan`) dan nilai yang tidak tersedia disertai alasannya.
 - **`--json`** berlaku untuk semua perintah dan boleh diletakkan sebelum atau
   sesudah perintah. Galat dalam mode ini tetap satu dokumen JSON
   (`cadiag.cli.error/1`) di stdout dengan `ok: false`, `command`, `exit_code`,
@@ -135,10 +170,13 @@ cargo run -p cadiag-cli -- --lang en doctor
 - **Kode keluar** (02-Arsitektur bagian 7): 0 sehat, 1 ada peringatan, 2 ada
   masalah, 3 butuh hak lebih, 4 butuh lisensi, 10 kesalahan program.
   `cadiag doctor` keluar 0, atau 3 bila ada bagian yang tidak terbaca karena
-  butuh hak administrator (`kode_dari_gagal`). Perintah paket Pro (`report`,
-  `history`, `crash`, `verify-hw`, `ai`, `test ram`, `test speed`) keluar 4
-  selama belum ada lisensi aktif; perintah Free lain keluar 10 karena belum
-  diimplementasikan. `?` (data utama kurang) dipetakan ke 1, bukan 0.
+  butuh hak administrator (`kode_dari_gagal`). Perintah data `cpu`, `ram`, dan
+  `summary` keluar 0 bila semua bagiannya terbaca, 3 bila ada bagian yang butuh
+  hak administrator, dan 1 bila ada bagian lain yang tidak tersedia. Perintah
+  paket Pro (`report`, `history`, `crash`, `verify-hw`, `ai`, `test ram`,
+  `test speed`) keluar 4 selama belum ada lisensi aktif; perintah Free lain
+  keluar 10 karena belum diimplementasikan. `?` (data utama kurang) dipetakan
+  ke 1, bukan 0.
 
 ## Pemeriksaan
 

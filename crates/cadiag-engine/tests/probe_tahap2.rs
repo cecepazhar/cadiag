@@ -1,0 +1,88 @@
+//! Uji integrasi: probe tahap 2 (CPU, RAM, board, OS) terpasang ke engine dan
+//! mengisi bagian snapshot dengan alasan yang benar.
+
+use std::error::Error;
+
+use cadiag_engine::{Engine, Sampul};
+use cadiag_model::{MachineId, Timestamp};
+use cadiag_probe::{ProbeCpu, ProbeOs, ProbePapan, ProbeRam};
+
+type Galat = Box<dyn Error>;
+
+fn sampul() -> Result<Sampul, Galat> {
+    Ok(Sampul {
+        machine_id: MachineId::new(
+            "0000000000000000000000000000000000000000000000000000000000000001",
+        )?,
+        taken_at: Timestamp::new("2026-12-30T08:00:00Z")?,
+        tool_version: "0.1.0".to_string(),
+    })
+}
+
+#[test]
+fn engine_mengisi_bagian_cpu_ram_board_os() -> Result<(), Galat> {
+    // Tanpa hak administrator: di Windows keempatnya tetap terisi; di Linux
+    // bagian ram dan board menjadi unavailable karena butuh hak.
+    let hasil = Engine::baru()
+        .dengan_admin(false)
+        .dengan_probe(ProbeCpu)
+        .dengan_probe(ProbeRam)
+        .dengan_probe(ProbePapan)
+        .dengan_probe(ProbeOs)
+        .jalankan(&sampul()?)?;
+
+    let cpu = hasil
+        .snapshot
+        .sections
+        .cpu
+        .as_ref()
+        .ok_or("bagian cpu tidak ada")?;
+    assert!(cpu.is_ready(), "cpu harus terbaca tanpa hak administrator");
+    let data_cpu = cpu.data().ok_or("data cpu tidak ada")?;
+    let vendor = data_cpu.vendor.value().cloned().unwrap_or_default();
+    assert!(!vendor.is_empty());
+
+    let os = hasil
+        .snapshot
+        .sections
+        .os
+        .as_ref()
+        .ok_or("bagian os tidak ada")?;
+    assert!(os.is_ready(), "os harus terbaca tanpa hak administrator");
+
+    // Bagian yang gagal harus membawa alasan yang menyebut hak administrator.
+    for (nama, bagian) in [
+        (
+            "ram",
+            hasil
+                .snapshot
+                .sections
+                .ram
+                .as_ref()
+                .map(|s| s.is_ready())
+                .unwrap_or(false),
+        ),
+        (
+            "board",
+            hasil
+                .snapshot
+                .sections
+                .board
+                .as_ref()
+                .map(|s| s.is_ready())
+                .unwrap_or(false),
+        ),
+    ] {
+        if !bagian {
+            let gagal = hasil
+                .gagal
+                .iter()
+                .find(|g| g.sebab.teks().contains("hak administrator"));
+            assert!(
+                gagal.is_some(),
+                "{nama} tidak terbaca harus karena hak administrator"
+            );
+        }
+    }
+    Ok(())
+}

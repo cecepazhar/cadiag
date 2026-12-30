@@ -14,11 +14,10 @@ use crate::kode::KodeKeluar;
 
 /// Daftar probe yang terpasang pada CLI tahap ini.
 ///
-/// Backend pembaca nyata (Windows dan Linux) didaftarkan mulai CD-007;
-/// sebelum itu daftar ini kosong dan doctor melaporkan semua bagian belum
-/// punya pembaca.
+/// Sejak CD-007 terpasang probe tahap 2: CPU, RAM, board/BIOS, dan sistem
+/// operasi. Bagian lain belum punya pembaca dan dilaporkan begitu oleh doctor.
 pub fn probe_terpasang() -> Vec<Arc<dyn Probe>> {
-    Vec::new()
+    cadiag_probe::probe_tahap2()
 }
 
 /// Status satu bagian menurut doctor.

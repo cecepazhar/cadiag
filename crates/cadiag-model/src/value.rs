@@ -87,6 +87,19 @@ impl Source {
     }
 }
 
+impl Source {
+    /// Sumber dari teks apa pun; teks kosong menjadi `tidak diketahui`.
+    ///
+    /// Dipakai jalur runtime yang menyusun teks sumbernya sendiri dan tidak
+    /// perlu menangani [`ModelError`] untuk kasus teks kosong.
+    pub fn dari_teks(teks: impl Into<String>) -> Source {
+        match Source::new(teks) {
+            Ok(sumber) => sumber,
+            Err(_) => Source("tidak diketahui".to_string()),
+        }
+    }
+}
+
 impl fmt::Display for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
@@ -119,6 +132,19 @@ impl Reason {
     /// Isi alasan.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl Reason {
+    /// Alasan dari teks apa pun; teks kosong menjadi `tidak tersedia`.
+    ///
+    /// Dipakai jalur runtime yang menyusun teks alasannya sendiri dan tidak
+    /// perlu menangani [`ModelError`] untuk kasus teks kosong.
+    pub fn dari_teks(teks: impl Into<String>) -> Reason {
+        match Reason::new(teks) {
+            Ok(alasan) => alasan,
+            Err(_) => Reason("tidak tersedia".to_string()),
+        }
     }
 }
 
