@@ -17,6 +17,17 @@ Hardware diagnostics for Windows and Linux. In development.
 | `crates/cadiag-engine` | Perangkai probe, rules, dan tes |
 | `crates/cadiag-cli` | Binary `cadiag` |
 
+## Model data
+
+`crates/cadiag-model` memuat skema snapshot `cadiag.snapshot/1`: sampul snapshot
+(`machine_id`, `taken_at`, `tool_version`, `elevated`) dan bagian `cpu`, `ram`,
+`board`, `gpu`, `storage`, `battery`, `ports`, `sensors`, `software`, `os`, serta
+`crash`. Setiap medan berupa nilai bermutu (`terukur`, `dilaporkan`, `perkiraan`)
+dengan sumber, atau nilai tidak tersedia dengan alasan. Nilai kosong tanpa alasan
+ditolak oleh tipe data dan oleh pembaca JSON. Berkas acuan ada di
+`crates/cadiag-model/tests/fixtures/snapshot.json`; uji memastikan berkas itu sama
+persis dengan hasil serialisasi.
+
 ## Pemeriksaan
 
 ```sh

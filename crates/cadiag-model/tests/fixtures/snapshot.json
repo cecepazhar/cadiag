@@ -1,0 +1,595 @@
+{
+  "schema": "cadiag.snapshot/1",
+  "machine_id": "b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0",
+  "taken_at": "2026-12-30T08:00:00Z",
+  "tool_version": "0.1.0",
+  "elevated": true,
+  "sections": {
+    "cpu": {
+      "status": "ok",
+      "data": {
+        "model": {
+          "value": "Contoh CPU 8 Inti",
+          "quality": "dilaporkan",
+          "source": "CPUID.01H"
+        },
+        "vendor": {
+          "value": "ContohVendor",
+          "quality": "dilaporkan",
+          "source": "CPUID.00H"
+        },
+        "physical_cores": {
+          "value": 8,
+          "quality": "terukur",
+          "source": "CPUID.04H"
+        },
+        "logical_cores": {
+          "value": 16,
+          "quality": "terukur",
+          "source": "GetLogicalProcessorInformationEx"
+        },
+        "base_mhz": {
+          "value": 2400,
+          "quality": "dilaporkan",
+          "source": "CPUID.16H"
+        },
+        "boost_mhz": {
+          "value": null,
+          "reason": "tidak dilaporkan CPUID"
+        },
+        "cache_l1_bytes": {
+          "value": 65536,
+          "quality": "terukur",
+          "source": "CPUID.04H"
+        },
+        "cache_l2_bytes": {
+          "value": 2097152,
+          "quality": "terukur",
+          "source": "CPUID.04H"
+        },
+        "cache_l3_bytes": {
+          "value": 16777216,
+          "quality": "terukur",
+          "source": "CPUID.80000006H"
+        },
+        "socket": {
+          "value": "Socket Uji",
+          "quality": "dilaporkan",
+          "source": "SMBIOS tipe 4"
+        },
+        "instruction_sets": {
+          "value": [
+            "sse2",
+            "avx2"
+          ],
+          "quality": "dilaporkan",
+          "source": "CPUID.01H"
+        },
+        "virtualization": {
+          "value": true,
+          "quality": "terukur",
+          "source": "CPUID.01H"
+        }
+      }
+    },
+    "ram": {
+      "status": "ok",
+      "data": {
+        "total_bytes": {
+          "value": 34359738368,
+          "quality": "dilaporkan",
+          "source": "GetPhysicallyInstalledSystemMemory"
+        },
+        "slots": {
+          "value": [
+            {
+              "locator": {
+                "value": "DIMM_A1",
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "size_bytes": {
+                "value": 17179869184,
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "installed_speed_mts": {
+                "value": 3200,
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "rated_speed_mts": {
+                "value": 3200,
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "memory_type": {
+                "value": "DDR4",
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "manufacturer": {
+                "value": "ContohMemori",
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "part_number": {
+                "value": null,
+                "reason": "SMBIOS tidak memuat nomor bagian"
+              }
+            },
+            {
+              "locator": {
+                "value": "DIMM_B1",
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "size_bytes": {
+                "value": 17179869184,
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "installed_speed_mts": {
+                "value": 3200,
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "rated_speed_mts": {
+                "value": 3200,
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "memory_type": {
+                "value": "DDR4",
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "manufacturer": {
+                "value": "ContohMemori",
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              },
+              "part_number": {
+                "value": "CMK16GX4M1E3200",
+                "quality": "dilaporkan",
+                "source": "SMBIOS tipe 17"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "SMBIOS tipe 17"
+        },
+        "installed_speed_mts": {
+          "value": 3200,
+          "quality": "dilaporkan",
+          "source": "SMBIOS tipe 17"
+        },
+        "rated_speed_mts": {
+          "value": 3200,
+          "quality": "dilaporkan",
+          "source": "SMBIOS tipe 17"
+        },
+        "channels_estimated": {
+          "value": 2,
+          "quality": "perkiraan",
+          "source": "turunan lokasi slot SMBIOS"
+        }
+      }
+    },
+    "board": {
+      "status": "ok",
+      "data": {
+        "board_vendor": {
+          "value": "ContohBoard",
+          "quality": "dilaporkan",
+          "source": "RSMB"
+        },
+        "board_name": {
+          "value": "Board Uji 01",
+          "quality": "dilaporkan",
+          "source": "RSMB"
+        },
+        "board_version": {
+          "value": null,
+          "reason": "SMBIOS tidak memuat versi board"
+        },
+        "bios_vendor": {
+          "value": "ContohBIOS",
+          "quality": "dilaporkan",
+          "source": "RSMB"
+        },
+        "bios_version": {
+          "value": "1.2.3",
+          "quality": "dilaporkan",
+          "source": "RSMB"
+        },
+        "bios_date": {
+          "value": "01/15/2026",
+          "quality": "dilaporkan",
+          "source": "RSMB"
+        }
+      }
+    },
+    "gpu": {
+      "status": "ok",
+      "data": {
+        "adapters": {
+          "value": [
+            {
+              "name": {
+                "value": "Contoh GPU",
+                "quality": "dilaporkan",
+                "source": "DXGI"
+              },
+              "vendor": {
+                "value": "ContohVendor",
+                "quality": "dilaporkan",
+                "source": "DXGI"
+              },
+              "vram_bytes": {
+                "value": 4294967296,
+                "quality": "dilaporkan",
+                "source": "DXGI"
+              },
+              "driver_version": {
+                "value": "31.0.0.0",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "DXGI"
+        },
+        "monitors": {
+          "value": [
+            {
+              "name": {
+                "value": "Contoh Monitor",
+                "quality": "dilaporkan",
+                "source": "EDID"
+              },
+              "resolution_x": {
+                "value": 1920,
+                "quality": "dilaporkan",
+                "source": "EDID"
+              },
+              "resolution_y": {
+                "value": 1080,
+                "quality": "dilaporkan",
+                "source": "EDID"
+              },
+              "diagonal_mm": {
+                "value": 527,
+                "quality": "dilaporkan",
+                "source": "EDID"
+              },
+              "gamut_claim": {
+                "value": "sRGB",
+                "quality": "dilaporkan",
+                "source": "EDID"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "SetupAPI"
+        }
+      }
+    },
+    "storage": {
+      "status": "ok",
+      "data": {
+        "disks": {
+          "value": [
+            {
+              "model": {
+                "value": "Contoh NVMe 512GB",
+                "quality": "dilaporkan",
+                "source": "IOCTL_STORAGE_QUERY_PROPERTY"
+              },
+              "bus": {
+                "value": "nvme",
+                "quality": "dilaporkan",
+                "source": "IOCTL_STORAGE_QUERY_PROPERTY"
+              },
+              "capacity_bytes": {
+                "value": 512110190592,
+                "quality": "dilaporkan",
+                "source": "IOCTL_STORAGE_QUERY_PROPERTY"
+              },
+              "firmware": {
+                "value": "R1.0",
+                "quality": "dilaporkan",
+                "source": "NVMe Identify"
+              },
+              "critical_warning": {
+                "value": 0,
+                "quality": "terukur",
+                "source": "NVMe SMART"
+              },
+              "percentage_used": {
+                "value": 3,
+                "quality": "dilaporkan",
+                "source": "NVMe SMART"
+              },
+              "media_errors": {
+                "value": 0,
+                "quality": "terukur",
+                "source": "NVMe SMART"
+              },
+              "temperature_c": {
+                "value": 38,
+                "quality": "dilaporkan",
+                "source": "NVMe SMART"
+              },
+              "power_on_hours": {
+                "value": 1200,
+                "quality": "dilaporkan",
+                "source": "NVMe SMART"
+              },
+              "reallocated_sectors": {
+                "value": null,
+                "reason": "bukan disk SATA"
+              },
+              "pending_sectors": {
+                "value": null,
+                "reason": "bukan disk SATA"
+              },
+              "uncorrectable_sectors": {
+                "value": null,
+                "reason": "bukan disk SATA"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "IOCTL_STORAGE_QUERY_PROPERTY"
+        }
+      }
+    },
+    "battery": {
+      "status": "ok",
+      "data": {
+        "name": {
+          "value": "Contoh Baterai",
+          "quality": "dilaporkan",
+          "source": "IOCTL_BATTERY_QUERY_INFORMATION"
+        },
+        "design_mwh": {
+          "value": 50000,
+          "quality": "dilaporkan",
+          "source": "IOCTL_BATTERY_QUERY_INFORMATION"
+        },
+        "full_mwh": {
+          "value": 45000,
+          "quality": "dilaporkan",
+          "source": "IOCTL_BATTERY_QUERY_INFORMATION"
+        },
+        "wear_percent": {
+          "value": 10.0,
+          "quality": "perkiraan",
+          "source": "turunan design dan full"
+        },
+        "cycles": {
+          "value": null,
+          "reason": "tidak dilaporkan firmware"
+        },
+        "power_rate_mw": {
+          "value": -8500,
+          "quality": "terukur",
+          "source": "IOCTL_BATTERY_QUERY_STATUS"
+        }
+      }
+    },
+    "ports": {
+      "status": "ok",
+      "data": {
+        "network_adapters": {
+          "value": [
+            {
+              "name": {
+                "value": "Contoh Ethernet",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "mac": {
+                "value": "02-00-00-00-00-01",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "link_speed_mbps": {
+                "value": 1000,
+                "quality": "dilaporkan",
+                "source": "NDIS"
+              },
+              "max_speed_mbps": {
+                "value": 1000,
+                "quality": "dilaporkan",
+                "source": "NDIS"
+              },
+              "wireless": {
+                "value": false,
+                "quality": "terukur",
+                "source": "SetupAPI"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "SetupAPI"
+        },
+        "usb_devices": {
+          "value": [
+            {
+              "name": {
+                "value": "Contoh Keyboard",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "vendor_id": {
+                "value": "046d",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "product_id": {
+                "value": "c31c",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "speed_mbps": {
+                "value": 12,
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "SetupAPI"
+        },
+        "pci_devices": {
+          "value": [
+            {
+              "name": {
+                "value": "Contoh Kontroler",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "vendor_id": {
+                "value": "8086",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "device_id": {
+                "value": "a170",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "link_speed": {
+                "value": "8 GT/s",
+                "quality": "dilaporkan",
+                "source": "PCI config"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "SetupAPI"
+        },
+        "bluetooth": {
+          "value": [],
+          "quality": "terukur",
+          "source": "SetupAPI"
+        }
+      }
+    },
+    "sensors": {
+      "status": "unavailable",
+      "reason": "driver sensor tidak terpasang"
+    },
+    "software": {
+      "status": "ok",
+      "data": {
+        "installed": {
+          "value": [
+            {
+              "name": {
+                "value": "Contoh Aplikasi",
+                "quality": "dilaporkan",
+                "source": "Registry Uninstall"
+              },
+              "version": {
+                "value": "1.4.2",
+                "quality": "dilaporkan",
+                "source": "Registry Uninstall"
+              },
+              "publisher": {
+                "value": "Contoh Penerbit",
+                "quality": "dilaporkan",
+                "source": "Registry Uninstall"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "Registry Uninstall"
+        },
+        "drivers": {
+          "value": [
+            {
+              "name": {
+                "value": "Contoh Driver",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "version": {
+                "value": "2.0.1",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              },
+              "publisher": {
+                "value": "Contoh Penerbit",
+                "quality": "dilaporkan",
+                "source": "SetupAPI"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "SetupAPI"
+        },
+        "pending_updates": {
+          "value": [
+            {
+              "title": {
+                "value": "Pembaruan Contoh",
+                "quality": "dilaporkan",
+                "source": "Windows Update"
+              },
+              "kind": {
+                "value": "security",
+                "quality": "dilaporkan",
+                "source": "Windows Update"
+              }
+            }
+          ],
+          "quality": "terukur",
+          "source": "Windows Update"
+        }
+      }
+    },
+    "os": {
+      "status": "ok",
+      "data": {
+        "name": {
+          "value": "Contoh OS",
+          "quality": "dilaporkan",
+          "source": "RtlGetVersion"
+        },
+        "version": {
+          "value": "10",
+          "quality": "dilaporkan",
+          "source": "RtlGetVersion"
+        },
+        "build": {
+          "value": "22631",
+          "quality": "dilaporkan",
+          "source": "RtlGetVersion"
+        },
+        "architecture": {
+          "value": "x86_64",
+          "quality": "dilaporkan",
+          "source": "RtlGetVersion"
+        },
+        "installed_at": {
+          "value": null,
+          "reason": "tanggal pemasangan tidak terbaca"
+        }
+      }
+    },
+    "crash": {
+      "status": "ok",
+      "data": {
+        "events": {
+          "value": [],
+          "quality": "terukur",
+          "source": "Event log BugCheck"
+        }
+      }
+    }
+  }
+}
