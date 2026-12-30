@@ -23,7 +23,8 @@ use std::ptr;
 
 use crate::ata::{self, PANJANG_SMART};
 use crate::nvme::{self, CNS_CONTROLLER, LID_HEALTH, PANJANG_HEALTH, PANJANG_IDENTIFY};
-use crate::{Bacaan, Galat, PengendaliAta, PengendaliNvme};
+use crate::usb;
+use crate::{Bacaan, Galat, PengendaliAta, PengendaliNvme, PengendaliUsb};
 
 type Handle = *mut c_void;
 
@@ -69,6 +70,13 @@ const BENDERA_DATA_IN: u16 = 0x0002;
 const BUS_ATA: u32 = 3;
 /// `BusTypeSata`.
 const BUS_SATA: u32 = 11;
+/// `BusTypeUsb`: perangkat penyimpanan di balik jembatan USB.
+const BUS_USB: u32 = 7;
+/// `CTL_CODE(IOCTL_SCSI_BASE=0x04, 0x0401, METHOD_BUFFERED, akses baca|tulis)`:
+/// `IOCTL_SCSI_PASS_THROUGH` (ntddscsi.h).
+const IOCTL_SCSI_PASS_THROUGH: u32 = 0x0004_D004;
+/// Panjang buffer sense SCSI.
+const PANJANG_SENSE: usize = 32;
 /// Batas waktu satu perintah ATA, detik.
 const BATAS_WAKTU_SMART: u32 = 10;
 /// Hak baca + hak tulis. Menurut CTL_CODE-nya, `IOCTL_ATA_PASS_THROUGH`
@@ -523,6 +531,235 @@ pub fn semua_ata() -> Result<Vec<PengendaliAta>, Galat> {
     Ok(hasil)
 }
 
+// ---------------------------------------------------------------------------
+// USB bridge: SCSI pass-through (SAT dan metode chip terdokumentasi)
+// ---------------------------------------------------------------------------
+
+/// `SCSI_PASS_THROUGH` (ntddscsi.h): 56 bita di x64, 44 bita di x86.
+///
+/// `data_masuk` = 1 berarti data mengalir dari perangkat ke host; crate ini
+/// tidak pernah meminta arah sebaliknya.
+#[repr(C)]
+#[allow(dead_code)]
+struct ScsiLewat {
+    panjang: u16,
+    status: u8,
+    path_id: u8,
+    target_id: u8,
+    lun: u8,
+    panjang_cdb: u8,
+    panjang_sense: u8,
+    data_masuk: u8,
+    panjang_data: u32,
+    batas_waktu: u32,
+    offset_data: usize,
+    offset_sense: usize,
+    cdb: [u8; 16],
+}
+
+/// `SCSI_PASS_THROUGH` diikuti data 512 bita dan buffer sense 32 bita dalam
+/// satu SystemBuffer (METHOD_BUFFERED).
+#[repr(C)]
+struct PaketScsi {
+    kepala: ScsiLewat,
+    data: [u8; PANJANG_SMART],
+    sense: [u8; PANJANG_SENSE],
+}
+
+/// Paket satu perintah SCSI baca. `panjang_data` adalah jumlah bita yang
+/// diminta dari perangkat (512 untuk data ATA, 36 untuk INQUIRY).
+fn paket_scsi(cdb: &[u8; 16], panjang_data: u32) -> PaketScsi {
+    PaketScsi {
+        kepala: ScsiLewat {
+            panjang: u16::try_from(std::mem::size_of::<ScsiLewat>()).unwrap_or(0),
+            status: 0,
+            path_id: 0,
+            target_id: 0,
+            lun: 0,
+            panjang_cdb: 16,
+            panjang_sense: u8::try_from(PANJANG_SENSE).unwrap_or(0),
+            data_masuk: 1,
+            panjang_data,
+            batas_waktu: BATAS_WAKTU_SMART,
+            offset_data: std::mem::offset_of!(PaketScsi, data),
+            offset_sense: std::mem::offset_of!(PaketScsi, sense),
+            cdb: *cdb,
+        },
+        data: [0; PANJANG_SMART],
+        sense: [0; PANJANG_SENSE],
+    }
+}
+
+/// Pesan penolakan SCSI: status dan sense key/ASC/ASCQ bila sense berformat
+/// tetap (`0x70`).
+fn pesan_status_scsi(status: u8, sense: &[u8]) -> String {
+    let kode = sense.first().copied().unwrap_or(0);
+    if kode & 0x7F != 0x70 {
+        return format!("perintah SCSI ditolak: status {status:#04x}, sense tidak berformat tetap");
+    }
+    let key = sense.get(2).copied().unwrap_or(0) & 0x0F;
+    let asc = sense.get(12).copied().unwrap_or(0);
+    let ascq = sense.get(13).copied().unwrap_or(0);
+    format!(
+        "perintah SCSI ditolak: status {status:#04x}, sense key {key:#04x}, ASC {asc:#04x}, ASCQ {ascq:#04x}"
+    )
+}
+
+/// Satu perintah SCSI baca lewat `IOCTL_SCSI_PASS_THROUGH` (buffered).
+///
+/// Hanya CDB 16 bita dari `usb::cdb_inquiry`, `ata::cdb_sat16`, atau
+/// `usb::cdb_cypress_atacb` yang dipakai pemanggil; tidak ada arah data ke
+/// perangkat (`data_masuk` = 1) dan tidak ada CDB tulis.
+fn kirim_scsi(h: Handle, cdb: &[u8; 16], panjang_data: u32) -> Result<[u8; PANJANG_SMART], String> {
+    let mut paket = paket_scsi(cdb, panjang_data);
+    let total = u32::try_from(std::mem::size_of::<PaketScsi>())
+        .map_err(|_| "paket SCSI terlalu besar".to_string())?;
+    let mut kembali = 0u32;
+    // SAFETY: `paket` milik kita; satu buffer untuk masuk dan keluar
+    // (METHOD_BUFFERED) dengan ukuran yang dikirim benar. `offset_data` dan
+    // `offset_sense` menunjuk buffer di dalam paket yang sama. Arah data
+    // hanya dari perangkat.
+    let ok = unsafe {
+        DeviceIoControl(
+            h,
+            IOCTL_SCSI_PASS_THROUGH,
+            (&mut paket as *mut PaketScsi).cast(),
+            total,
+            (&mut paket as *mut PaketScsi).cast(),
+            total,
+            &mut kembali,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(pesan_galat(
+            "IOCTL_SCSI_PASS_THROUGH",
+            std::io::Error::last_os_error(),
+        ));
+    }
+    if paket.kepala.status != 0 {
+        return Err(pesan_status_scsi(paket.kepala.status, &paket.sense));
+    }
+    let diterima = usize::try_from(kembali).unwrap_or(0);
+    let wajib = std::mem::size_of::<PaketScsi>()
+        .saturating_sub(PANJANG_SMART)
+        .saturating_add(usize::try_from(panjang_data).unwrap_or(0));
+    if diterima < wajib {
+        return Err(format!(
+            "hanya {diterima} dari {wajib} bita buffer SCSI yang kembali"
+        ));
+    }
+    Ok(paket.data)
+}
+
+/// Jawaban SCSI INQUIRY jembatan (vendor, produk, revisi).
+fn baca_inquiry(h: Handle) -> Bacaan<usb::IdentitasScsi> {
+    let panjang = u32::try_from(usb::PANJANG_INQUIRY).unwrap_or(0);
+    match kirim_scsi(h, &usb::cdb_inquiry(), panjang) {
+        Ok(bit) => match bit.get(..usb::PANJANG_INQUIRY).map(usb::urai_inquiry) {
+            Some(Ok(i)) => Bacaan::Ada(i),
+            Some(Err(g)) => Bacaan::Tiada(g.to_string()),
+            None => Bacaan::Tiada("jawaban INQUIRY terlalu pendek".to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    }
+}
+
+/// Satu perintah ATA baca lewat metode jembatan yang dipilih.
+fn kirim_ata_usb(
+    h: Handle,
+    metode: usb::Metode,
+    taskfile: &ata::Taskfile,
+) -> Result<[u8; PANJANG_SMART], String> {
+    let cdb = usb::cdb_untuk(metode, taskfile);
+    let panjang = u32::try_from(PANJANG_SMART).unwrap_or(0);
+    kirim_scsi(h, &cdb, panjang)
+}
+
+/// Tiga bacaan ATA memakai satu metode lewat handle yang sudah dibuka.
+///
+/// Hanya task file baca (`ata::taskfile_identitas`, `taskfile_smart_data`,
+/// `taskfile_smart_ambang`) yang dikirim.
+fn baca_ata_usb(h: Handle, metode: usb::Metode) -> usb::HasilBaca {
+    let identitas = match kirim_ata_usb(h, metode, &ata::taskfile_identitas()) {
+        Ok(bit) => match ata::urai_identitas(&bit) {
+            Ok(i) => Bacaan::Ada(i),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    };
+    let kesehatan = match kirim_ata_usb(h, metode, &ata::taskfile_smart_data()) {
+        Ok(bit) => match ata::urai_kesehatan(&bit) {
+            Ok(k) => Bacaan::Ada(k),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    };
+    let ambang = match kirim_ata_usb(h, metode, &ata::taskfile_smart_ambang()) {
+        Ok(bit) => match ata::urai_ambang(&bit) {
+            Ok(a) => Bacaan::Ada(a),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    };
+    usb::HasilBaca {
+        identitas,
+        kesehatan,
+        ambang,
+    }
+}
+
+/// Semua `PhysicalDrive` berjenis bus USB di PC ini.
+///
+/// SAT dicoba lebih dulu untuk setiap perangkat; metode chip terdokumentasi
+/// hanya dipakai bila SAT gagal dan VID:PID jembatan ada di tabel. Windows
+/// belum membaca VID:PID jembatan (belum ada jalur SetupAPI di crate ini),
+/// jadi di sini hanya SAT; jembatan tak dikenal tetap menjadi tidak tersedia
+/// dengan alasan, bukan sehat.
+pub fn semua_usb() -> Result<Vec<PengendaliUsb>, Galat> {
+    let mut hasil = Vec::new();
+    for nomor in 0..BATAS_DRIVE {
+        let Some(h) = buka(nomor) else {
+            continue;
+        };
+        let bus = jenis_bus(h);
+        tutup(h);
+        if bus != Some(BUS_USB) {
+            continue;
+        }
+        let perangkat = format!("PhysicalDrive{nomor}");
+        let h = match buka_smart(nomor) {
+            Ok(h) => h,
+            Err(sebab) => {
+                hasil.push(PengendaliUsb {
+                    perangkat,
+                    inquiry: Bacaan::Tiada(sebab.clone()),
+                    jembatan: Bacaan::Tiada(sebab.clone()),
+                    metode: None,
+                    identitas: Bacaan::Tiada(sebab.clone()),
+                    kesehatan: Bacaan::Tiada(sebab.clone()),
+                    ambang: Bacaan::Tiada(sebab),
+                });
+                continue;
+            }
+        };
+        let inquiry = baca_inquiry(h);
+        let jembatan = usb::teks_jembatan(None);
+        let (metode, baca) = usb::baca_usb(None, |m| baca_ata_usb(h, m));
+        tutup(h);
+        hasil.push(PengendaliUsb {
+            perangkat,
+            inquiry,
+            jembatan,
+            metode,
+            identitas: baca.identitas,
+            kesehatan: baca.kesehatan,
+            ambang: baca.ambang,
+        });
+    }
+    Ok(hasil)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -684,6 +921,88 @@ mod tests {
                 k.suhu_k.is_some_and(|s| s <= w + 40),
                 "suhu jauh di atas WCTEMP"
             );
+        }
+    }
+
+    #[test]
+    fn ukuran_dan_isi_paket_scsi_sesuai_header() {
+        // SCSI_PASS_THROUGH: 56 bita di x64, 44 bita di x86.
+        let ukuran_kepala = if cfg!(target_pointer_width = "64") {
+            56
+        } else {
+            44
+        };
+        assert_eq!(std::mem::size_of::<ScsiLewat>(), ukuran_kepala);
+        assert_eq!(std::mem::offset_of!(PaketScsi, data), ukuran_kepala);
+        assert_eq!(
+            std::mem::offset_of!(PaketScsi, sense),
+            ukuran_kepala + PANJANG_SMART
+        );
+        assert_eq!(IOCTL_SCSI_PASS_THROUGH, 0x0004_D004);
+        assert_eq!(BUS_USB, 7);
+
+        let cdb = ata::cdb_sat16(&ata::taskfile_smart_data());
+        let p = paket_scsi(&cdb, 512);
+        assert_eq!(
+            usize::from(p.kepala.panjang),
+            std::mem::size_of::<ScsiLewat>()
+        );
+        assert_eq!(p.kepala.panjang_cdb, 16);
+        assert_eq!(p.kepala.panjang_sense, 32);
+        // Arah data hanya dari perangkat.
+        assert_eq!(p.kepala.data_masuk, 1);
+        assert_eq!(p.kepala.panjang_data, 512);
+        assert_eq!(p.kepala.batas_waktu, 10);
+        assert_eq!(p.kepala.offset_data, std::mem::offset_of!(PaketScsi, data));
+        assert_eq!(
+            p.kepala.offset_sense,
+            std::mem::offset_of!(PaketScsi, sense)
+        );
+        assert_eq!(p.kepala.cdb, cdb);
+
+        // INQUIRY meminta 36 bita; CDB tetap 16 bita.
+        let p = paket_scsi(&usb::cdb_inquiry(), 36);
+        assert_eq!(p.kepala.panjang_data, 36);
+        assert_eq!(p.kepala.cdb.first().copied(), Some(0x12));
+    }
+
+    #[test]
+    fn pesan_status_scsi_menyebut_sense_key_dan_asc() {
+        let mut sense = [0u8; PANJANG_SENSE];
+        sense[0] = 0x70;
+        sense[2] = 0x05; // ILLEGAL REQUEST
+        sense[12] = 0x20; // INVALID COMMAND OPERATION CODE
+        sense[13] = 0x00;
+        let pesan = pesan_status_scsi(0x02, &sense);
+        assert!(pesan.contains("status 0x02"), "{pesan}");
+        assert!(pesan.contains("sense key 0x05"), "{pesan}");
+        assert!(pesan.contains("ASC 0x20"), "{pesan}");
+        // Sense bukan format tetap: tetap ada pesan, tanpa panic.
+        let pesan = pesan_status_scsi(0x02, &[0u8; PANJANG_SENSE]);
+        assert!(pesan.contains("tidak berformat tetap"), "{pesan}");
+    }
+
+    #[test]
+    fn semua_usb_membawa_nilai_atau_alasan_dan_tak_dikenal_tidak_sehat() {
+        // PC uji punya pembaca kartu USB (BusType USB). Perangkat USB nyata
+        // bisa juga tidak ada; keduanya sah. Yang tidak sah: galat, bacaan
+        // tanpa nilai/alasan, atau jembatan tak dikenal yang disebut sehat.
+        let daftar = semua_usb().unwrap_or_else(|e| panic!("tidak boleh galat: {e}"));
+        for p in &daftar {
+            assert!(!p.perangkat.is_empty());
+            assert!(p.identitas.nilai().is_some() || p.identitas.alasan().is_some());
+            assert!(p.kesehatan.nilai().is_some() || p.kesehatan.alasan().is_some());
+            assert!(p.ambang.nilai().is_some() || p.ambang.alasan().is_some());
+            assert!(
+                p.inquiry.nilai().is_some() || p.inquiry.alasan().is_some(),
+                "inquiry harus punya nilai atau alasan"
+            );
+            if p.jembatan.nilai().is_none() {
+                assert!(
+                    !p.sehat(),
+                    "jembatan tak dikenal tidak boleh dilaporkan sehat"
+                );
+            }
         }
     }
 }

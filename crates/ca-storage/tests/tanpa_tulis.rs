@@ -5,12 +5,13 @@
 //! untuk menulis.
 
 /// Seluruh sumber crate.
-const SUMBER: [(&str, &str); 8] = [
+const SUMBER: [(&str, &str); 9] = [
     ("src/lib.rs", include_str!("../src/lib.rs")),
     ("src/galat.rs", include_str!("../src/galat.rs")),
     ("src/ata.rs", include_str!("../src/ata.rs")),
     ("src/atribut.rs", include_str!("../src/atribut.rs")),
     ("src/nvme.rs", include_str!("../src/nvme.rs")),
+    ("src/usb.rs", include_str!("../src/usb.rs")),
     ("src/win.rs", include_str!("../src/win.rs")),
     ("src/linux.rs", include_str!("../src/linux.rs")),
     ("src/lain.rs", include_str!("../src/lain.rs")),
@@ -65,11 +66,13 @@ fn perintah_ata_hanya_baca() {
     let ata = include_str!("../src/ata.rs");
 
     // Satu-satunya IOCTL ATA adalah IOCTL_ATA_PASS_THROUGH (buffered), bukan
-    // versi DIRECT, bukan SCSI pass-through, dan tidak ada SMART tulis.
+    // versi DIRECT, dan tidak ada SMART tulis. Jalur USB menambah satu IOCTL
+    // baca saja, IOCTL_SCSI_PASS_THROUGH (buffered), yang CDB-nya dibatasi
+    // uji `jembatan_usb_hanya_baca`.
     assert!(win.contains("IOCTL_ATA_PASS_THROUGH"));
     for larangan in [
         "IOCTL_ATA_PASS_THROUGH_DIRECT",
-        "IOCTL_SCSI_PASS_THROUGH",
+        "IOCTL_SCSI_PASS_THROUGH_DIRECT",
         "SMART_SEND_DRIVE_COMMAND",
         "SMART_RCV_DRIVE_DATA",
         "BENDERA_DATA_OUT",
@@ -106,8 +109,58 @@ fn perintah_ata_hanya_baca() {
     // PIO data-in.
     assert!(linux.contains("SG_DXFER_FROM_DEV"));
     assert!(!linux.contains("SG_DXFER_TO_DEV"));
-    assert!(linux.contains("fn cdb_ata16("));
-    assert!(linux.contains("0x85"));
+    assert!(linux.contains("fn perintah_scsi("));
+    assert!(linux.contains("ata::cdb_sat16"));
+    assert!(!linux.contains("fn cdb_ata16("), "CDB dibangun di ata.rs");
+}
+
+#[test]
+fn jembatan_usb_hanya_baca() {
+    let win = include_str!("../src/win.rs");
+    let usb = include_str!("../src/usb.rs");
+    let ata = include_str!("../src/ata.rs");
+
+    // Windows: satu IOCTL SCSI baca, arah data hanya dari perangkat.
+    assert!(win.contains("IOCTL_SCSI_PASS_THROUGH: u32 = 0x0004_D004"));
+    assert!(win.contains("fn kirim_scsi("));
+    assert!(win.contains("data_masuk: 1"));
+    assert!(win.contains("usb::cdb_inquiry()"));
+    assert!(win.contains("usb::cdb_untuk("));
+    // Tidak ada IOCTL tulis/reset atau bendera data ke perangkat.
+    for larangan in [
+        "IOCTL_SCSI_PASS_THROUGH_DIRECT",
+        "IOCTL_SCSI_MINIPORT",
+        "IOCTL_SCSI_GET_INQUIRY",
+        "SCSIOP_",
+        "data_masuk: 0",
+    ] {
+        assert!(!win.contains(larangan), "win.rs memuat {larangan:?}");
+    }
+
+    // Modul usb hanya membentuk tiga CDB baca: INQUIRY 0x12, SAT 0x85 (di
+    // ata.rs), dan Cypress ATACB 0x24. Tidak ada opcode SCSI tulis.
+    assert!(usb.contains("OPCODE_INQUIRY: u8 = 0x12"));
+    assert!(usb.contains("OPCODE_CYPRESS_ATACB: u8 = 0x24"));
+    assert!(usb.contains("SUBCMD_CYPRESS_ATACB: u8 = 0x24"));
+    assert!(ata.contains("pub fn cdb_sat16("));
+    assert!(ata.contains("0x85,"));
+    for larangan in ["WRITE", "0x0A", "0x2A", "0x8A", "0x55", "0xEA"] {
+        assert!(!usb.contains(larangan), "usb.rs memuat {larangan:?}");
+    }
+
+    // Modul usb murni: tanpa OS, tanpa I/O, tanpa unsafe.
+    for larangan in [
+        "std::fs",
+        "std::process",
+        "unsafe",
+        "DeviceIoControl",
+        "ioctl",
+    ] {
+        assert!(!usb.contains(larangan), "usb.rs memuat {larangan:?}");
+    }
+    // Hanya SAT dan satu metode chip terdokumentasi yang dibentuk.
+    assert!(usb.contains("Metode::Sat"));
+    assert!(usb.contains("Chip::CypressAtacb"));
 }
 
 #[test]

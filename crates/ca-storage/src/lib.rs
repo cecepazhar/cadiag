@@ -2,8 +2,10 @@
 //!
 //! Crate ini tidak bergantung pada crate CADiag lain agar dapat dipakai ulang
 //! oleh CADisk. Tahap 2 memuat pembacaan NVMe (CD-011: Identify Controller dan
-//! SMART/Health Information log) dan SATA/ATA (CD-012: IDENTIFY DEVICE, SMART
-//! READ DATA, dan SMART READ THRESHOLDS), di Windows dan Linux.
+//! SMART/Health Information log), SATA/ATA (CD-012: IDENTIFY DEVICE, SMART
+//! READ DATA, dan SMART READ THRESHOLDS), dan jembatan USB (CD-013: SAT lewat
+//! SCSI pass-through lebih dulu, lalu metode chip yang terdokumentasi), di
+//! Windows dan Linux.
 //!
 //! Prinsip:
 //!
@@ -33,6 +35,7 @@ mod galat;
 pub mod ata;
 pub mod atribut;
 pub mod nvme;
+pub mod usb;
 
 #[cfg(windows)]
 mod win;
@@ -121,6 +124,53 @@ pub struct PengendaliAta {
 /// yang gagal tidak menghapus yang lain.
 pub fn semua_ata() -> Result<Vec<PengendaliAta>, Galat> {
     platform::semua_ata()
+}
+
+/// Satu pengendali di balik jembatan USB (enclosure, adapter, pembaca kartu)
+/// beserta hasil bacaannya.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PengendaliUsb {
+    /// Nama perangkat: `PhysicalDriveN` di Windows, `/dev/sdX` di Linux.
+    pub perangkat: String,
+    /// Jawaban SCSI INQUIRY jembatan (vendor, produk, revisi).
+    pub inquiry: Bacaan<usb::IdentitasScsi>,
+    /// Jembatan yang dikenali dari VID:PID beserta metodenya, atau alasan bila
+    /// jembatan tak dikenal.
+    pub jembatan: Bacaan<usb::Jembatan>,
+    /// Metode yang benar-benar menghasilkan data: SAT, metode chip, atau
+    /// `None` bila semua metode gagal.
+    pub metode: Option<usb::Metode>,
+    /// IDENTIFY DEVICE.
+    pub identitas: Bacaan<ata::Identitas>,
+    /// SMART READ DATA.
+    pub kesehatan: Bacaan<ata::Kesehatan>,
+    /// SMART READ THRESHOLDS.
+    pub ambang: Bacaan<ata::Ambang>,
+}
+
+impl PengendaliUsb {
+    /// Apakah pengendali ini boleh disebut sehat?
+    ///
+    /// Hanya bila SMART benar-benar terbaca dan tidak ada atribut yang gagal
+    /// menurut ambang. Jembatan yang tidak dikenal tidak punya bacaan SMART,
+    /// jadi selalu `false`: ia tidak pernah dilaporkan sehat.
+    pub fn sehat(&self) -> bool {
+        match (&self.kesehatan, &self.ambang) {
+            (Bacaan::Ada(k), Bacaan::Ada(a)) => a.gagal(k).is_empty(),
+            _ => false,
+        }
+    }
+}
+
+/// Semua pengendali di balik jembatan USB yang ada di PC ini.
+///
+/// Daftar kosong berarti PC tidak punya perangkat penyimpanan USB (bukan
+/// galat). Galat hanya untuk kegagalan tingkat sistem. Setiap pengendali
+/// dibaca dengan SAT lebih dulu, lalu metode chip yang terdokumentasi bila
+/// jembatan dikenali; jembatan yang tidak dikenal menghasilkan bacaan tidak
+/// tersedia dengan alasan.
+pub fn semua_usb() -> Result<Vec<PengendaliUsb>, Galat> {
+    platform::semua_usb()
 }
 
 #[cfg(test)]

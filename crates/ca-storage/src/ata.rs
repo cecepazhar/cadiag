@@ -90,6 +90,43 @@ pub fn taskfile_smart_ambang() -> Taskfile {
     ]
 }
 
+/// CDB SCSI ATA PASS-THROUGH(16) untuk satu task file ATA baca.
+///
+/// Dipakai backend Linux (`SG_IO`) dan jalur USB SCSI pass-through (SAT,
+/// INCITS 431). Bita 1: PROTOCOL 4 (PIO data-in) di bit 4:1, EXTEND 0. Bita 2:
+/// T_DIR = 1 (dari perangkat), BYT_BLOK = 1 (blok 512 bita), T_LENGTH = 2
+/// (memakai medan SECTOR_COUNT). Bita 3..14 mengikuti ATA16: fitur, jumlah
+/// sektor, LBA rendah/tengah/tinggi, perangkat, perintah.
+pub fn cdb_sat16(taskfile: &Taskfile) -> [u8; 16] {
+    let [
+        fitur,
+        jumlah,
+        lba_rendah,
+        lba_tengah,
+        lba_tinggi,
+        perangkat,
+        perintah,
+    ] = *taskfile;
+    [
+        0x85,
+        4 << 1,
+        0x0E,
+        0,
+        fitur,
+        0,
+        jumlah,
+        0,
+        lba_rendah,
+        0,
+        lba_tengah,
+        0,
+        lba_tinggi,
+        perangkat,
+        perintah,
+        0,
+    ]
+}
+
 /// Jenis media menurut kata 217 IDENTIFY DEVICE (Nominal Media Rotation Rate).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Media {

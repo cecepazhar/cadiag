@@ -262,6 +262,53 @@ for p in &daftar {
   Linux hanya arah dari perangkat.
 - `cargo run -p ca-storage --example sata` mencetak pembacaan PC ini apa adanya.
 
+## Jembatan USB (`ca-storage`)
+
+Tahap 2 (CD-013) menambah pembacaan pengendali di balik jembatan USB (enclosure,
+adapter, pembaca kartu):
+
+```rust
+let daftar = ca_storage::semua_usb()?;       // daftar kosong = tanpa perangkat USB
+for p in &daftar {
+    println!("{} {:?} {:?} sehat={}", p.perangkat, p.jembatan, p.metode, p.sehat());
+}
+```
+
+- **SAT lebih dulu.** Setiap jembatan dibaca dengan ATA PASS-THROUGH(16)
+  (`ata::cdb_sat16`, opcode SCSI `0x85`) lewat SCSI pass-through. Ini standar
+  SAT (INCITS 431), bukan metode tebakan.
+- **Metode chip yang terdokumentasi** hanya dipakai bila SAT gagal dan VID:PID
+  jembatan ada di `usb::TABEL`. Tabel disusun sendiri dari dokumen umum;
+  satu-satunya entri saat ini `0bc2:0503` (Seagate external berjembatan Cypress)
+  dengan metode **Cypress ATACB** (`usb::cdb_cypress_atacb`, opcode `0x24`),
+  sesuai datasheet Cypress 001-05809 Rev. *K Tabel 6.
+- **Jembatan tak dikenal menghasilkan tidak tersedia.** Tanpa entri tabel hanya
+  SAT yang dicoba; bila gagal, IDENTIFY, SMART, dan ambang semuanya
+  `Bacaan::Tiada` dengan alasan. `PengendaliUsb::sehat()` hanya benar bila
+  SMART benar-benar terbaca dan tidak ada atribut yang gagal menurut ambang,
+  sehingga jembatan tak dikenal **tidak pernah** dilaporkan sehat.
+- Satu pengendali dibawa sebagai `PengendaliUsb { perangkat, inquiry, jembatan,
+  metode, identitas, kesehatan, ambang }`. `inquiry` adalah jawaban SCSI
+  INQUIRY (vendor, produk, revisi) yang diurai `usb::urai_inquiry`.
+- **Windows**: `PhysicalDriveN` ber-`BusType` USB (7) dibaca lewat
+  `IOCTL_SCSI_PASS_THROUGH` (buffered, `SCSI_PASS_THROUGH` 56 bita x64 + 512
+  bita data + 32 bita sense). CTL_CODE ioctl itu mensyaratkan hak baca dan hak
+  tulis, jadi handle dibuka lewat `buka_smart` yang sama dengan SATA; CDB-nya
+  hanya INQUIRY, ATA PASS-THROUGH(16), dan ATACB, semuanya data-in
+  (`data_masuk` = 1). VID:PID jembatan belum dibaca di Windows (butuh jalur
+  SetupAPI), jadi di Windows baru SAT yang dipakai.
+- **Linux**: `/sys/block/sd*` yang berada di bus USB (ada `idVendor`/`idProduct`
+  di pohon sysfs, atau jalur `usbN`/`N-M`); `SG_IO` dengan CDB yang sama;
+  vendor/produk/revisi dari `device/vendor`, `device/model`, `device/rev`.
+- `tests/tanpa_tulis.rs` (`jembatan_usb_hanya_baca`) menjaga: hanya
+  `IOCTL_SCSI_PASS_THROUGH` (bukan `_DIRECT`), arah data hanya dari perangkat,
+  modul `usb.rs` murni tanpa OS/unsafe, dan hanya tiga CDB baca yang bisa
+  dibentuk.
+- `cargo run -p ca-storage --example usb` mencetak pembacaan PC ini apa adanya.
+  Di PC uji (tanpa hak administrator) pembaca kartu USB `PhysicalDrive1` muncul
+  dengan semua bacaan tidak tersedia beralasan "perlu hak administrator" dan
+  `sehat() = false`.
+
 ## Engine dan probe
 
 `crates/cadiag-probe` menetapkan trait `Probe` (satu probe mengisi satu bagian

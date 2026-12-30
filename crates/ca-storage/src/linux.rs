@@ -23,7 +23,8 @@ use crate::nvme::{
     self, NSID_PENGENDALI, OPCODE_GET_LOG_PAGE, OPCODE_IDENTIFY, PANJANG_HEALTH, PANJANG_IDENTIFY,
     cdw10_identify, cdw10_log_health,
 };
-use crate::{Bacaan, Galat, PengendaliAta, PengendaliNvme};
+use crate::usb;
+use crate::{Bacaan, Galat, PengendaliAta, PengendaliNvme, PengendaliUsb};
 
 /// `_IOWR('N', 0x41, struct nvme_admin_cmd)`: `NVME_IOCTL_ADMIN_CMD` (linux/nvme_ioctl.h).
 /// Nilainya `0xC0484E41` untuk struct 72 bita di jalur 64 bit.
@@ -226,47 +227,11 @@ struct SgIoHdr {
     info: u32,
 }
 
-/// CDB ATA PASS-THROUGH(16) untuk satu task file baca.
+/// Satu perintah SCSI baca lewat `SG_IO` pada handle yang sudah dibuka.
 ///
-/// Bita 1: PROTOCOL 4 (PIO data-in) di bit 4:1, EXTEND 0. Bita 2: T_DIR = 1
-/// (dari perangkat), BYT_BLOK = 1 (blok 512 bita), T_LENGTH = 2 (memakai medan
-/// SECTOR_COUNT). Bita 3..14 mengikuti ATA16: fitur, jumlah sektor, LBA
-/// rendah/tengah/tinggi, perangkat, perintah; hanya bita rendah yang diisi.
-fn cdb_ata16(taskfile: &ata::Taskfile) -> [u8; 16] {
-    let [
-        fitur,
-        jumlah,
-        lba_rendah,
-        lba_tengah,
-        lba_tinggi,
-        perangkat,
-        perintah,
-    ] = *taskfile;
-    [
-        0x85,
-        4 << 1,
-        0x0E,
-        0,
-        fitur,
-        0,
-        jumlah,
-        0,
-        lba_rendah,
-        0,
-        lba_tengah,
-        0,
-        lba_tinggi,
-        perangkat,
-        perintah,
-        0,
-    ]
-}
-
-/// Satu perintah ATA baca lewat `SG_IO` pada handle yang sudah dibuka.
-///
-/// Arah data hanya `SG_DXFER_FROM_DEV`; tidak ada CDB arah ke perangkat.
-fn perintah_ata(file: &File, taskfile: &ata::Taskfile) -> Result<[u8; PANJANG_SMART], String> {
-    let cdb = cdb_ata16(taskfile);
+/// Arah data hanya `SG_DXFER_FROM_DEV`; CDB 16 bita datang dari pemanggil
+/// (`ata::cdb_sat16`, `usb::cdb_cypress_atacb`, atau `usb::cdb_inquiry`).
+fn perintah_scsi(file: &File, cdb: &[u8; 16]) -> Result<[u8; PANJANG_SMART], String> {
     let mut data = [0u8; PANJANG_SMART];
     let mut sense = [0u8; PANJANG_SENSE];
     let dxfer_len = u32::try_from(data.len()).map_err(|_| "buffer terlalu besar".to_string())?;
@@ -301,21 +266,23 @@ fn perintah_ata(file: &File, taskfile: &ata::Taskfile) -> Result<[u8; PANJANG_SM
     // `dxfer_len`, `cmd_len`, dan `mx_sb_len`. Arah data hanya dari perangkat.
     let rc = unsafe { ioctl(file.as_raw_fd(), SG_IO, &mut hdr as *mut SgIoHdr) };
     if rc != 0 {
-        return Err(format!(
-            "SG_IO ATA PASS-THROUGH gagal: {}",
-            std::io::Error::last_os_error()
-        ));
+        return Err(format!("SG_IO gagal: {}", std::io::Error::last_os_error()));
     }
     if hdr.status != 0 || hdr.host_status != 0 || hdr.driver_status != 0 {
         return Err(format!(
-            "perintah ATA ditolak: status {:#04x}, host {:#06x}, driver {:#06x}",
+            "perintah SCSI ditolak: status {:#04x}, host {:#06x}, driver {:#06x}",
             hdr.status, hdr.host_status, hdr.driver_status
         ));
     }
     if hdr.resid > 0 {
-        return Err(format!("data ATA kurang {} bita", hdr.resid));
+        return Err(format!("data SCSI kurang {} bita", hdr.resid));
     }
     Ok(data)
+}
+
+/// Satu perintah ATA baca lewat SAT (`SG_IO` dengan CDB ATA PASS-THROUGH(16)).
+fn perintah_ata(file: &File, taskfile: &ata::Taskfile) -> Result<[u8; PANJANG_SMART], String> {
+    perintah_scsi(file, &ata::cdb_sat16(taskfile))
 }
 
 /// Nama disk SCSI di `/sys/block`: `sd` diikuti satu atau lebih huruf kecil.
@@ -411,6 +378,184 @@ fn baca_satu_ata(nama: String, simpul: &Path) -> PengendaliAta {
         identitas,
         kesehatan,
         ambang,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// USB bridge
+// ---------------------------------------------------------------------------
+
+/// Berkas sysfs yang berisi teks nama disk (`vendor`, `model`, `rev`), dipangkas
+/// NUL dan spasi; kosong menjadi `None`.
+fn teks_sysfs(jalur: &Path) -> Option<String> {
+    let isi = std::fs::read_to_string(jalur).ok()?;
+    let rapi = isi.trim_matches(|c: char| c == ' ' || c == '\0' || c == '\n' || c == '\r');
+    (!rapi.is_empty()).then(|| rapi.to_string())
+}
+
+/// Jalur kanonis direktori `device` sebuah disk, atau `None` bila tidak ada.
+fn kanonis_device(disk: &Path) -> Option<std::path::PathBuf> {
+    std::fs::canonicalize(disk.join("device")).ok()
+}
+
+/// VID:PID USB induk dari pohon sysfs: naik dari direktori `device` sampai
+/// delapan tingkat mencari berkas `idVendor` dan `idProduct`.
+fn id_usb_dari(disk: &Path) -> Option<usb::IdUsb> {
+    let mut sekarang = kanonis_device(disk);
+    for _ in 0..8 {
+        let p = sekarang?;
+        let vid = std::fs::read_to_string(p.join("idVendor")).ok();
+        let pid = std::fs::read_to_string(p.join("idProduct")).ok();
+        if let (Some(v), Some(pi)) = (vid, pid) {
+            let v = u16::from_str_radix(v.trim(), 16).ok();
+            let pi = u16::from_str_radix(pi.trim(), 16).ok();
+            if let (Some(v), Some(pi)) = (v, pi) {
+                return Some(usb::IdUsb { vid: v, pid: pi });
+            }
+        }
+        sekarang = p.parent().map(Path::to_path_buf);
+    }
+    None
+}
+
+/// Apakah disk ini di balik bus USB: ada `idVendor`/`idProduct` di pohon
+/// induknya, atau jalur kanonisnya melewati simpul USB (`usbN`, `N-M`, atau
+/// antarmuka `N-M:1.0`).
+fn adalah_usb(disk: &Path) -> bool {
+    if id_usb_dari(disk).is_some() {
+        return true;
+    }
+    let Some(jalur) = kanonis_device(disk) else {
+        return false;
+    };
+    jalur.components().any(|c| {
+        c.as_os_str()
+            .to_str()
+            .is_some_and(|s| s.starts_with("usb") || (s.contains('-') && s.contains(':')))
+    })
+}
+
+/// Jawaban INQUIRY dari berkas sysfs (`vendor`, `model`, `rev`).
+fn inquiry_sysfs(disk: &Path) -> Bacaan<usb::IdentitasScsi> {
+    let device = disk.join("device");
+    let vendor = teks_sysfs(&device.join("vendor"));
+    let produk = teks_sysfs(&device.join("model"));
+    let revisi = teks_sysfs(&device.join("rev"));
+    if vendor.is_none() && produk.is_none() && revisi.is_none() {
+        return Bacaan::Tiada("berkas vendor/model/rev sysfs tidak terbaca".to_string());
+    }
+    Bacaan::Ada(usb::IdentitasScsi {
+        vendor,
+        produk,
+        revisi,
+    })
+}
+
+/// Tiga bacaan ATA lewat SG_IO memakai satu metode jembatan.
+fn baca_tiga_usb(file: &File, metode: usb::Metode) -> usb::HasilBaca {
+    let satu = |tf: &ata::Taskfile| {
+        let cdb = usb::cdb_untuk(metode, tf);
+        perintah_scsi(file, &cdb)
+    };
+    let identitas = match satu(&ata::taskfile_identitas()) {
+        Ok(bit) => match ata::urai_identitas(&bit) {
+            Ok(i) => Bacaan::Ada(i),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    };
+    let kesehatan = match satu(&ata::taskfile_smart_data()) {
+        Ok(bit) => match ata::urai_kesehatan(&bit) {
+            Ok(k) => Bacaan::Ada(k),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    };
+    let ambang = match satu(&ata::taskfile_smart_ambang()) {
+        Ok(bit) => match ata::urai_ambang(&bit) {
+            Ok(a) => Bacaan::Ada(a),
+            Err(g) => Bacaan::Tiada(g.to_string()),
+        },
+        Err(sebab) => Bacaan::Tiada(sebab),
+    };
+    usb::HasilBaca {
+        identitas,
+        kesehatan,
+        ambang,
+    }
+}
+
+/// Semua pengendali di balik jembatan USB di PC ini.
+///
+/// Daftar diambil dari `/sys/block/sd*` yang berada di bus USB. SAT dicoba
+/// lebih dulu; metode chip terdokumentasi hanya dipakai bila SAT gagal dan
+/// VID:PID jembatan ada di tabel.
+pub fn semua_usb() -> Result<Vec<PengendaliUsb>, Galat> {
+    semua_usb_di(Path::new(FOLDER_BLOK), Path::new(FOLDER_DEV))
+}
+
+/// Satu pembacaan USB dengan folder sysfs dan folder perangkat yang bisa
+/// diganti untuk uji.
+fn semua_usb_di(sysfs_blok: &Path, dev: &Path) -> Result<Vec<PengendaliUsb>, Galat> {
+    let isi = match std::fs::read_dir(sysfs_blok) {
+        Ok(isi) => isi,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(Galat::Sistem(format!(
+                "{} tidak terbaca: {e}",
+                sysfs_blok.display()
+            )));
+        }
+    };
+    let mut nama: Vec<String> = Vec::new();
+    for entri in isi {
+        let entri = entri.map_err(|e| {
+            Galat::Sistem(format!("isi {} tidak terbaca: {e}", sysfs_blok.display()))
+        })?;
+        let nama_entri = entri.file_name().to_string_lossy().to_string();
+        if nama_sd(&nama_entri) && adalah_usb(&sysfs_blok.join(&nama_entri)) {
+            nama.push(nama_entri);
+        }
+    }
+    nama.sort();
+    Ok(nama
+        .iter()
+        .map(|n| baca_satu_usb(n, &sysfs_blok.join(n), dev))
+        .collect())
+}
+
+/// Membaca satu pengendali USB dari sysfs dan simpul perangkatnya.
+fn baca_satu_usb(nama: &str, disk: &Path, dev: &Path) -> PengendaliUsb {
+    let inquiry = inquiry_sysfs(disk);
+    let id = id_usb_dari(disk);
+    let jembatan = usb::teks_jembatan(id);
+    let tertunjuk = jembatan.nilai().copied();
+    let simpul = dev.join(nama);
+    let perangkat = simpul.display().to_string();
+    let file = match File::open(&simpul) {
+        Ok(f) => f,
+        Err(e) => {
+            let alasan = format!("{} tidak bisa dibuka: {e}", simpul.display());
+            return PengendaliUsb {
+                perangkat,
+                inquiry,
+                jembatan,
+                metode: None,
+                identitas: Bacaan::Tiada(alasan.clone()),
+                kesehatan: Bacaan::Tiada(alasan.clone()),
+                ambang: Bacaan::Tiada(alasan),
+            };
+        }
+    };
+    let (metode, baca) = usb::baca_usb(tertunjuk, |m| baca_tiga_usb(&file, m));
+    PengendaliUsb {
+        perangkat,
+        inquiry,
+        jembatan,
+        metode,
+        identitas: baca.identitas,
+        kesehatan: baca.kesehatan,
+        ambang: baca.ambang,
     }
 }
 
@@ -510,8 +655,8 @@ mod tests {
     }
 
     #[test]
-    fn cdb_ata16_membawa_task_file_baca() {
-        let cdb = cdb_ata16(&ata::taskfile_smart_data());
+    fn cdb_sat16_membawa_task_file_baca() {
+        let cdb = ata::cdb_sat16(&ata::taskfile_smart_data());
         assert_eq!(cdb.first().copied(), Some(0x85));
         // PROTOCOL 4 (PIO data-in), EXTEND 0.
         assert_eq!(cdb.get(1).copied(), Some(4 << 1));
@@ -529,14 +674,14 @@ mod tests {
         for posisi in [3usize, 5, 7, 9, 11] {
             assert_eq!(cdb.get(posisi).copied(), Some(0), "bita {posisi}");
         }
-        let cdb = cdb_ata16(&ata::taskfile_identitas());
+        let cdb = ata::cdb_sat16(&ata::taskfile_identitas());
         assert_eq!(cdb.get(4).copied(), Some(0));
         assert_eq!(cdb.get(6).copied(), Some(1));
         assert_eq!(cdb.get(8).copied(), Some(0));
         assert_eq!(cdb.get(10).copied(), Some(0));
         assert_eq!(cdb.get(12).copied(), Some(0));
         assert_eq!(cdb.get(14).copied(), Some(0xEC));
-        let cdb = cdb_ata16(&ata::taskfile_smart_ambang());
+        let cdb = ata::cdb_sat16(&ata::taskfile_smart_ambang());
         assert_eq!(cdb.get(4).copied(), Some(0xD1));
         assert_eq!(cdb.get(14).copied(), Some(0xB0));
     }
@@ -610,5 +755,113 @@ mod tests {
                 "alasan harus menyertai yang tidak tersedia"
             );
         }
+    }
+
+    /// Pohon sysfs tiruan satu disk: `block/<nama>/device` berisi vendor/model/
+    /// rev, dan VID:PID USB bila diminta. Kembalikan (akar, block, dev).
+    fn pohon_usb(
+        nama_folder: &str,
+        disk: &str,
+        vid_pid: Option<(&str, &str)>,
+    ) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+        let akar =
+            std::env::temp_dir().join(format!("ca-storage-{nama_folder}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&akar);
+        let blok = akar.join("block");
+        let dev = akar.join("dev");
+        let device = blok.join(disk).join("device");
+        if std::fs::create_dir_all(&device).is_err() || std::fs::create_dir_all(&dev).is_err() {
+            panic!("folder uji harus bisa dibuat");
+        }
+        for (berkas, isi) in [
+            ("vendor", "Generic-"),
+            ("model", "SD/MMC CRW"),
+            ("rev", "1.00"),
+        ] {
+            if std::fs::write(device.join(berkas), isi).is_err() {
+                panic!("berkas {berkas} harus bisa ditulis");
+            }
+        }
+        if let Some((vid, pid)) = vid_pid {
+            if std::fs::write(device.join("idVendor"), vid).is_err()
+                || std::fs::write(device.join("idProduct"), pid).is_err()
+            {
+                panic!("idVendor/idProduct harus bisa ditulis");
+            }
+        }
+        (akar, blok, dev)
+    }
+
+    #[test]
+    fn usb_tak_dikenal_menjadi_tidak_tersedia_dan_tidak_sehat() {
+        // Pembaca kartu: VID:PID tidak ada di tabel jembatan.
+        let (akar, blok, dev) = pohon_usb("usb-asing", "sdb", Some(("0bda", "0129")));
+        // Disk non-USB di pohon yang sama harus dilewati.
+        let sda = blok.join("sda").join("device");
+        if std::fs::create_dir_all(&sda).is_err()
+            || std::fs::write(sda.join("vendor"), "ATA").is_err()
+        {
+            panic!("pohon sda harus bisa dibuat");
+        }
+        let hasil = semua_usb_di(&blok, &dev).unwrap_or_else(|e| panic!("tidak boleh galat: {e}"));
+        assert_eq!(hasil.len(), 1, "hanya sdb yang USB");
+        let p = hasil.first().unwrap_or_else(|| panic!("satu entri"));
+        assert!(p.perangkat.ends_with("sdb"), "perangkat: {}", p.perangkat);
+        assert!(
+            p.jembatan.nilai().is_none(),
+            "jembatan asing tidak boleh dikenali"
+        );
+        let alasan = p.jembatan.alasan().unwrap_or("");
+        assert!(
+            alasan.contains("tidak dikenal") && alasan.contains("0BDA") && alasan.contains("0129"),
+            "alasan: {alasan}"
+        );
+        // Simpul /dev tidak ada: semua bacaan tidak tersedia dengan alasan.
+        assert!(p.metode.is_none());
+        assert!(p.identitas.nilai().is_none());
+        assert!(p.kesehatan.nilai().is_none());
+        assert!(p.ambang.nilai().is_none());
+        assert!(
+            p.identitas
+                .alasan()
+                .is_some_and(|a| a.contains("tidak bisa dibuka")),
+            "alasan: {:?}",
+            p.identitas.alasan()
+        );
+        assert!(!p.sehat(), "jembatan tak dikenal tidak pernah sehat");
+        match &p.inquiry {
+            Bacaan::Ada(i) => {
+                assert_eq!(i.vendor.as_deref(), Some("Generic-"));
+                assert_eq!(i.produk.as_deref(), Some("SD/MMC CRW"));
+            }
+            Bacaan::Tiada(a) => panic!("inquiry harus terbaca: {a}"),
+        }
+        let _ = std::fs::remove_dir_all(&akar);
+    }
+
+    #[test]
+    fn usb_dikenal_membawa_metode_chip_tetapi_tetap_tidak_sehat_tanpa_bacaan() {
+        // 0bc2:0503 ada di tabel: Cypress ATACB.
+        let (akar, blok, dev) = pohon_usb("usb-cypress", "sdc", Some(("0bc2", "0503")));
+        let hasil = semua_usb_di(&blok, &dev).unwrap_or_else(|e| panic!("tidak boleh galat: {e}"));
+        assert_eq!(hasil.len(), 1);
+        let p = hasil.first().unwrap_or_else(|| panic!("satu entri"));
+        let jembatan = p
+            .jembatan
+            .nilai()
+            .unwrap_or_else(|| panic!("jembatan harus dikenali: {:?}", p.jembatan.alasan()));
+        assert_eq!(jembatan.metode, usb::Metode::Chip(usb::Chip::CypressAtacb));
+        assert!(p.metode.is_none(), "belum ada metode yang berhasil");
+        assert!(p.kesehatan.nilai().is_none());
+        assert!(!p.sehat());
+        let _ = std::fs::remove_dir_all(&akar);
+    }
+
+    #[test]
+    fn usb_tanpa_tabel_menjadi_daftar_kosong() {
+        let kosong = Path::new("/tidak-ada-ca-storage-usb-uji");
+        let hasil =
+            semua_usb_di(kosong, kosong).unwrap_or_else(|e| panic!("tidak boleh galat: {e}"));
+        assert!(hasil.is_empty());
     }
 }
