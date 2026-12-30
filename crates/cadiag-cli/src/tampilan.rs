@@ -7,8 +7,10 @@
 use std::fmt;
 
 use cadiag_model::{
-    Battery, Board, Cpu, Gpu, GpuAdapter, MemorySlot, Monitor, Os, Quality, Ram, Section, Value,
+    Battery, Board, Cpu, Gpu, GpuAdapter, MemorySlot, Monitor, NetworkAdapter, Os, PciDevice,
+    Ports, Quality, Ram, Section, UsbDevice, Value,
 };
+use cadiag_probe::ports::dugaan_usb_lambat;
 use cadiag_rules::{Bahasa, Teks};
 
 /// Label dua bahasa.
@@ -460,6 +462,144 @@ fn nilai_persen(v: &Value<f64>, bahasa: Bahasa) -> String {
     }
 }
 
+/// Satu adaptor jaringan untuk `cadiag ports`.
+fn jaringan_manusia(j: &NetworkAdapter, nomor: usize, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("  {nomor}. {}\n", ringkas(&j.name, bahasa)));
+    t.push_str(&format!(
+        "     {}: {}\n",
+        l(bahasa, "MAC", "MAC"),
+        nilai(&j.mac, bahasa)
+    ));
+    t.push_str(&format!(
+        "     {}: {}\n",
+        l(bahasa, "Kecepatan saat ini", "Current link speed"),
+        nilai_satuan(&j.link_speed_mbps, " Mbps", bahasa)
+    ));
+    t.push_str(&format!(
+        "     {}: {}\n",
+        l(bahasa, "Kecepatan maksimum", "Maximum link speed"),
+        nilai_satuan(&j.max_speed_mbps, " Mbps", bahasa)
+    ));
+    let nirkabel = match &j.wireless {
+        Value::Present { value, quality, .. } => {
+            format!("{} ({})", ya_tidak(*value, bahasa), mutu(*quality, bahasa))
+        }
+        Value::Absent { reason } => tidak_tersedia(reason.as_str(), bahasa),
+    };
+    t.push_str(&format!(
+        "     {}: {nirkabel}\n",
+        l(bahasa, "Nirkabel", "Wireless")
+    ));
+    t
+}
+
+/// Satu perangkat USB untuk `cadiag ports`.
+///
+/// USB yang lambat hanya diberi dugaan: kabel atau perangkat bisa menjadi
+/// sebab, jadi tidak dilaporkan sebagai kerusakan.
+fn usb_manusia(u: &UsbDevice, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("  - {}\n", ringkas(&u.name, bahasa)));
+    t.push_str(&format!(
+        "    VID: {} | PID: {}\n",
+        ringkas(&u.vendor_id, bahasa),
+        ringkas(&u.product_id, bahasa)
+    ));
+    let dugaan = match &u.speed_mbps {
+        Value::Present { value, .. } => match dugaan_usb_lambat(*value) {
+            Some(teks) => format!(" - {teks}"),
+            None => String::new(),
+        },
+        Value::Absent { .. } => String::new(),
+    };
+    t.push_str(&format!(
+        "    {}: {}{dugaan}\n",
+        l(bahasa, "Kecepatan", "Speed"),
+        nilai_satuan(&u.speed_mbps, " Mbps", bahasa)
+    ));
+    t
+}
+
+/// Satu perangkat PCI untuk `cadiag ports`.
+fn pci_manusia(p: &PciDevice, nomor: usize, bahasa: Bahasa) -> String {
+    format!(
+        "  {nomor}. {} | VID: {} | DID: {} | {}: {}\n",
+        ringkas(&p.name, bahasa),
+        ringkas(&p.vendor_id, bahasa),
+        ringkas(&p.device_id, bahasa),
+        l(bahasa, "Kecepatan link", "Link speed"),
+        nilai(&p.link_speed, bahasa)
+    )
+}
+
+/// Keluaran manusia untuk `cadiag ports`: jaringan, USB, PCI, Bluetooth.
+pub fn port_manusia(ports: &Ports, versi: &str, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("CADiag {versi} - ports\n"));
+    match &ports.network_adapters {
+        Value::Present { value, .. } => {
+            t.push_str(&format!(
+                "{} ({}):\n",
+                l(bahasa, "Jaringan", "Network"),
+                value.len()
+            ));
+            for (i, j) in value.iter().enumerate() {
+                t.push_str(&jaringan_manusia(j, i + 1, bahasa));
+            }
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "{}: {}\n",
+            l(bahasa, "Jaringan", "Network"),
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+    match &ports.usb_devices {
+        Value::Present { value, .. } => {
+            t.push_str(&format!("USB ({}):\n", value.len()));
+            for u in value {
+                t.push_str(&usb_manusia(u, bahasa));
+            }
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "USB: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+    match &ports.pci_devices {
+        Value::Present { value, .. } => {
+            t.push_str(&format!("PCI ({}):\n", value.len()));
+            for (i, p) in value.iter().enumerate() {
+                t.push_str(&pci_manusia(p, i + 1, bahasa));
+            }
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "PCI: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+    match &ports.bluetooth {
+        Value::Present { value, quality, .. } => {
+            t.push_str(&format!(
+                "{} ({}): {} ({})\n",
+                l(bahasa, "Bluetooth", "Bluetooth"),
+                value.len(),
+                if value.is_empty() {
+                    l(bahasa, "tidak ada", "none").to_string()
+                } else {
+                    value.join(", ")
+                },
+                mutu(*quality, bahasa)
+            ));
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "Bluetooth: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+    t
+}
+
 /// Keluaran manusia untuk `cadiag summary`.
 pub fn ringkasan_manusia(
     cpu: &Section<Cpu>,
@@ -535,6 +675,69 @@ mod tests {
         assert_eq!(byte_manusia(1536 * 1024 * 1024), "1.5 GiB");
         assert_eq!(byte_manusia(512), "512 B");
         assert_eq!(byte_manusia(0), "0 B");
+    }
+
+    #[test]
+    fn port_manusia_menyebut_jaringan_usb_pci_dan_dugaan() {
+        let ports = Ports {
+            network_adapters: Value::reported(
+                vec![NetworkAdapter {
+                    name: Value::reported("Kartu Kabel".to_string(), sumber()),
+                    mac: Value::reported("02:00:00:00:00:01".to_string(), sumber()),
+                    link_speed_mbps: Value::reported(1_000, sumber()),
+                    max_speed_mbps: Value::reported(1_000, sumber()),
+                    wireless: Value::reported(false, sumber()),
+                }],
+                sumber(),
+            ),
+            usb_devices: Value::reported(
+                vec![
+                    UsbDevice {
+                        name: Value::reported("Mouse".to_string(), sumber()),
+                        vendor_id: Value::reported("046D".to_string(), sumber()),
+                        product_id: Value::reported("C077".to_string(), sumber()),
+                        speed_mbps: Value::reported(12, sumber()),
+                    },
+                    UsbDevice {
+                        name: Value::reported("Kartu USB".to_string(), sumber()),
+                        vendor_id: Value::reported("0BDA".to_string(), sumber()),
+                        product_id: Value::reported("8152".to_string(), sumber()),
+                        speed_mbps: Value::reported(480, sumber()),
+                    },
+                ],
+                sumber(),
+            ),
+            pci_devices: Value::reported(
+                vec![PciDevice {
+                    name: Value::reported("NIC PCI".to_string(), sumber()),
+                    vendor_id: Value::reported("8086".to_string(), sumber()),
+                    device_id: Value::reported("15D7".to_string(), sumber()),
+                    link_speed: Value::reported("8 GT/s".to_string(), sumber()),
+                }],
+                sumber(),
+            ),
+            bluetooth: Value::reported(vec!["BT Uji".to_string()], sumber()),
+        };
+        let id = port_manusia(&ports, "0.1.0", Bahasa::Indonesia);
+        assert!(id.contains("Jaringan (1):"));
+        assert!(id.contains("Kecepatan saat ini: 1000 Mbps (dilaporkan)"));
+        assert!(id.contains("Kecepatan maksimum: 1000 Mbps (dilaporkan)"));
+        assert!(id.contains("Nirkabel: tidak (dilaporkan)"));
+        assert!(
+            id.contains("Kecepatan: 12 Mbps (dilaporkan) - dugaan:"),
+            "{id}"
+        );
+        assert!(
+            !id.contains("480 Mbps (dilaporkan) - dugaan"),
+            "USB cepat bukan USB lambat: {id}"
+        );
+        assert!(id.contains("PCI (1):"));
+        assert!(id.contains("Kecepatan link: 8 GT/s (dilaporkan)"));
+        assert!(id.contains("Bluetooth (1): BT Uji (dilaporkan)"));
+        let en = port_manusia(&ports, "0.1.0", Bahasa::Inggris);
+        assert!(en.contains("Network (1):"));
+        assert!(en.contains("Current link speed: 1000 Mbps (reported)"));
+        assert!(en.contains("Maximum link speed: 1000 Mbps (reported)"));
     }
 
     #[test]

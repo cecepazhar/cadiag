@@ -73,9 +73,9 @@ Controller dan SMART/Health log. Serial, UUID, MAC, IP, dan nama PC diganti
 dengan nilai sintetis yang sama panjang; checksum EDID dihitung ulang. `scrub`
 gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/`.
 
-## Sumber data tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai/daya, OS
+## Sumber data tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai/daya, port/perangkat, OS
 
-`crates/cadiag-probe` membaca enam bagian dari data nyata:
+`crates/cadiag-probe` membaca tujuh bagian dari data nyata:
 
 | Bagian | Sumber | Mutu |
 |---|---|---|
@@ -84,6 +84,7 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
 | `board` | SMBIOS tipe 2 (board) dan tipe 0 (BIOS) | `dilaporkan` |
 | `gpu` | Windows: DXGI `EnumAdapters1`/`GetDesc1` + registry kelas Display (`ProviderName`, `DriverVersion`); Linux: sysfs DRM `/sys/class/drm/card*`. Monitor: EDID dari registry `Enum\DISPLAY\*\*\Device Parameters` (enumerasi SetupAPI) atau `/sys/class/drm/*/edid` | `dilaporkan` |
 | `battery` | Windows: `IOCTL_BATTERY_QUERY_TAG` / `_INFORMATION` / `_STATUS` pada perangkat kelas Battery (SetupAPI); Linux: `/sys/class/power_supply/*` bertipe `Battery` | `dilaporkan`; keausan `perkiraan` (turunan) |
+| `ports` | Windows: `GetIfTable2` + registry kelas Net (`Speed & Duplex`), enumerasi SetupAPI (`PCI`, `USB`, kelas Bluetooth), `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX`, `DEVPKEY_PciDevice_CurrentLinkSpeed`/`MaxLinkSpeed`; Linux: `/sys/class/net`, `/sys/bus/usb/devices`, `/sys/bus/pci/devices`, `/sys/class/bluetooth` | `dilaporkan` |
 | `os` | Windows: registry `CurrentVersion` + `RtlGetVersion`; Linux: `/etc/os-release` + `/proc/sys/kernel/osrelease` | `dilaporkan` |
 
 - Parser SMBIOS dan pembaca CPUID ditulis sendiri di `smbios.rs` dan `cpuid.rs`
@@ -136,7 +137,35 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
   `battery` yang tetap berstatus terbaca, semua medan `tidak tersedia` dengan
   alasan `tidak ada baterai pada PC ini` — bukan bagian gagal. Bila ada lebih
   dari satu baterai, dilaporkan baterai dengan keausan tertinggi.
-- Di Windows keenam probe berjalan tanpa hak administrator. Di Linux probe RAM
+- Port dan perangkat (Windows): adaptor jaringan dari `GetIfTable2`
+  (`MIB_IF_ROW2`) hanya untuk antarmuka fisik (bendera `HardwareInterface`,
+  loopback dan terowongan dilewati). Kecepatan tautan saat ini dari
+  `TransmitLinkSpeed`; bila tidak ada tautan aktif medan itu `tidak tersedia`
+  dengan alasan. Kecepatan maksimum dari daftar kecepatan yang didukung driver
+  (`Ndi\Params\*SpeedDuplex\Enum` di registry kelas Net, dicocokkan lewat
+  `NetCfgInstanceId`); adaptor tanpa daftar itu (misalnya nirkabel) `tidak
+  tersedia` dengan alasan. Nirkabel ditandai dari `IF_TYPE_IEEE80211`.
+  Perangkat PCI dan USB dienumerasi lewat SetupAPI (`SetupDiGetClassDevsW`
+  dengan enumerator `PCI`/`USB`); nama dari `SPDRP_FRIENDLYNAME`/`SPDRP_DEVICEDESC`,
+  VID/PID dari ID instans. Kecepatan tautan PCIe dari
+  `DEVPKEY_PciDevice_CurrentLinkSpeed` (+ `MaxLinkSpeed`), ditulis seperti
+  `8 GT/s (maks 8 GT/s)`; perangkat tanpa properti itu `tidak tersedia` dengan
+  alasan. Bluetooth dari kelas Bluetooth SetupAPI.
+- Kecepatan USB: `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX` pada tiap hub
+  (`GUID_DEVINTERFACE_USB_HUB`), dibaca saja dengan `GENERIC_READ`. Hub tanpa
+  hak tulis tetap bisa dibaca; port dicocokkan lewat prefix hub + port dari ID
+  instans atau induknya (`DEVPKEY_Device_Parent` + `Address`), cadangannya
+  VID/PID descriptor. USB yang lambat (≤ 12 Mbps) hanya diberi **dugaan**
+  (`ports::dugaan_usb_lambat`): kabel atau perangkat bisa menjadi sebab, jadi
+  tidak dilaporkan sebagai kerusakan. Low speed 1,5 Mbps tidak muat di medan
+  `speed_mbps` yang bilangan bulat, sehingga medan itu `tidak tersedia` dengan
+  alasan yang menyebut 1,5 Mbps.
+- Port dan perangkat (Linux): `/sys/class/net` (hanya antarmuka berfolder
+  `device`), `/sys/bus/usb/devices` (folder ber-`idVendor`), `/sys/bus/pci/devices`,
+  dan `/sys/class/bluetooth`. Kecepatan tautan jaringan dari `speed`; kecepatan
+  maksimum dan nama perangkat PCI tidak ada di sysfs sehingga `tidak tersedia`
+  dengan alasan.
+- Di Windows ketujuh probe berjalan tanpa hak administrator. Di Linux probe RAM
   dan board butuh hak administrator karena berkas DMI di sysfs hanya bisa
   dibaca root.
 - Slot memori yang dilaporkan hanya modul terpasang (Size ≠ 0).
@@ -182,13 +211,15 @@ diberikan pemanggil lewat `Sampul`.
 `tui`, `doctor`). Yang berjalan sejak CD-007: `doctor`, `cpu`, `ram`, dan
 `summary` (CPU, RAM, board/BIOS, OS). Sejak CD-008 ditambah `gpu` (adaptor
 grafis dan monitor) dan `summary` ikut memuat bagian `gpu`. Sejak CD-009
-ditambah `battery` (baterai dan daya).
+ditambah `battery` (baterai dan daya). Sejak CD-010 ditambah `ports` (jaringan,
+USB, PCI, Bluetooth).
 
 ```sh
 cargo run -p cadiag-cli -- doctor
 cargo run -p cadiag-cli -- cpu --json
 cargo run -p cadiag-cli -- gpu --lang id
 cargo run -p cadiag-cli -- battery --json
+cargo run -p cadiag-cli -- ports --lang id
 cargo run -p cadiag-cli -- --lang en summary
 ```
 
@@ -198,9 +229,10 @@ cargo run -p cadiag-cli -- --lang en summary
   keluarannya tabel; dengan `--json` skemanya `cadiag.doctor/1` (`sections`
   berisi `name`, `status`, `reason`; `summary` berisi `readable`,
   `unavailable`).
-- **`cpu`**, **`ram`**, **`gpu`**, **`battery`** keluar sebagai satu bagian:
-  `cadiag.section/1` dengan `section`, `status` (`ok`/`unavailable`), lalu
-  `data` atau `reason`. Bentuk `data` sama dengan isi bagian snapshot.
+- **`cpu`**, **`ram`**, **`gpu`**, **`battery`**, **`ports`** keluar sebagai
+  satu bagian: `cadiag.section/1` dengan `section`, `status`
+  (`ok`/`unavailable`), lalu `data` atau `reason`. Bentuk `data` sama dengan
+  isi bagian snapshot.
 - **`summary`** mengeluarkan lima bagian (`cpu`, `ram`, `board`, `gpu`, `os`)
   dalam `cadiag.summary/1`; tiap bagian berbentuk `{status, data|reason}`.
 - Pada keluaran manusia, setiap nilai ditulis bersama mutunya (`terukur`,
@@ -216,7 +248,7 @@ cargo run -p cadiag-cli -- --lang en summary
   masalah, 3 butuh hak lebih, 4 butuh lisensi, 10 kesalahan program.
   `cadiag doctor` keluar 0, atau 3 bila ada bagian yang tidak terbaca karena
   butuh hak administrator (`kode_dari_gagal`). Perintah data `cpu`, `ram`,
-  `gpu`, `battery`, dan `summary` keluar 0 bila semua bagiannya terbaca, 3 bila ada bagian yang butuh
+  `gpu`, `battery`, `ports`, dan `summary` keluar 0 bila semua bagiannya terbaca, 3 bila ada bagian yang butuh
   hak administrator, dan 1 bila ada bagian lain yang tidak tersedia. Perintah
   paket Pro (`report`, `history`, `crash`, `verify-hw`, `ai`, `test ram`,
   `test speed`) keluar 4 selama belum ada lisensi aktif; perintah Free lain

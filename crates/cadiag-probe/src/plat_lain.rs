@@ -7,6 +7,7 @@ use cadiag_model::{GpuAdapter, Os, Reason, Value};
 use crate::baterai::MentahBaterai;
 use crate::gpu::MentahEdid;
 use crate::nilai::alasan;
+use crate::ports::{MentahJaringan, MentahPci, MentahUsb};
 
 /// Sumber total RAM (tidak ada di platform ini).
 pub const SUMBER_MEMORI_TOTAL: &str = "platform belum didukung";
@@ -46,4 +47,24 @@ pub fn monitor_edid() -> Result<Vec<MentahEdid>, Reason> {
 /// Baterai tidak tersedia di platform ini.
 pub fn baterai() -> Result<Vec<MentahBaterai>, Reason> {
     Err(alasan("baterai belum didukung di platform ini"))
+}
+
+/// Jaringan tidak tersedia di platform ini.
+pub fn jaringan() -> Result<Vec<MentahJaringan>, Reason> {
+    Err(alasan("port dan perangkat belum didukung di platform ini"))
+}
+
+/// USB tidak tersedia di platform ini.
+pub fn usb() -> Result<Vec<MentahUsb>, Reason> {
+    Err(alasan("port dan perangkat belum didukung di platform ini"))
+}
+
+/// PCI tidak tersedia di platform ini.
+pub fn pci() -> Result<Vec<MentahPci>, Reason> {
+    Err(alasan("port dan perangkat belum didukung di platform ini"))
+}
+
+/// Bluetooth tidak tersedia di platform ini.
+pub fn bluetooth() -> Result<Vec<String>, Reason> {
+    Err(alasan("port dan perangkat belum didukung di platform ini"))
 }

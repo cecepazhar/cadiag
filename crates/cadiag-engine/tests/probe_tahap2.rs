@@ -122,6 +122,40 @@ fn engine_mengisi_bagian_baterai_tanpa_hak_admin() -> Result<(), Galat> {
 
 #[cfg(windows)]
 #[test]
+fn engine_mengisi_bagian_ports_tanpa_hak_admin() -> Result<(), Galat> {
+    use cadiag_probe::ProbePorts;
+
+    let hasil = Engine::baru()
+        .dengan_admin(false)
+        .dengan_probe(ProbePorts)
+        .jalankan(&sampul()?)?;
+
+    let ports = hasil
+        .snapshot
+        .sections
+        .ports
+        .as_ref()
+        .ok_or("bagian ports tidak ada")?;
+    assert!(
+        ports.is_ready(),
+        "ports harus terbaca tanpa hak administrator"
+    );
+    let data = ports.data().ok_or("data ports tidak ada")?;
+    let adaptor = data.network_adapters.value().cloned().unwrap_or_default();
+    assert!(!adaptor.is_empty(), "adaptor jaringan harus terbaca");
+    assert!(
+        adaptor.iter().any(|a| a.name.value().is_some()),
+        "adaptor jaringan harus punya nama"
+    );
+    let usb = data.usb_devices.value().cloned().unwrap_or_default();
+    assert!(!usb.is_empty(), "perangkat USB harus terbaca");
+    let pci = data.pci_devices.value().cloned().unwrap_or_default();
+    assert!(!pci.is_empty(), "perangkat PCI harus terbaca");
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
 fn engine_mengisi_bagian_gpu_tanpa_hak_admin() -> Result<(), Galat> {
     use cadiag_probe::ProbeGpu;
 

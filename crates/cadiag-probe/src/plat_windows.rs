@@ -15,6 +15,10 @@ use cadiag_model::{GpuAdapter, Os, Reason, Value};
 use crate::baterai::{MentahBaterai, laju_dari_status};
 use crate::gpu::MentahEdid;
 use crate::nilai::{alasan, sumber};
+use crate::ports::{
+    MentahJaringan, MentahPci, MentahUsb, id_pci, id_usb, kecepatan_maks_dari_label,
+    kecepatan_usb_dari_kode, label_kecepatan_pcie,
+};
 
 type Hkey = usize;
 
@@ -1187,6 +1191,920 @@ pub fn baterai() -> Result<Vec<MentahBaterai>, Reason> {
     Ok(hasil)
 }
 
+// ---------------------------------------------------------------------------
+// Port dan perangkat (FR-06): jaringan, USB, PCI, Bluetooth
+// ---------------------------------------------------------------------------
+
+/// `IF_TYPE_SOFTWARE_LOOPBACK`: antarmuka loopback, bukan perangkat.
+const TIPE_LOOPBACK: u32 = 24;
+/// `IF_TYPE_IEEE80211`: antarmuka nirkabel 802.11.
+const TIPE_IEEE80211: u32 = 71;
+/// `IF_TYPE_TUNNEL`: terowongan, bukan perangkat.
+const TIPE_TUNNEL: u32 = 131;
+/// `MediaConnectStateConnected`.
+const TAUTAN_TERSAMBUNG: u32 = 1;
+/// `InterfaceAndOperStatusFlags.HardwareInterface` (bit pertama).
+const BENDERA_HARDWARE: u8 = 0x01;
+/// `IF_MAX_STRING_SIZE + 1`: panjang medan teks `MIB_IF_ROW2`.
+const PANJANG_TEKS_IF: usize = 257;
+/// `SPDRP_DEVICEDESC` dan `SPDRP_FRIENDLYNAME` (setupapi.h).
+const SPDRP_DEVICEDESC: u32 = 0x0000;
+const SPDRP_FRIENDLYNAME: u32 = 0x000C;
+/// `DIGCF_PRESENT | DIGCF_ALLCLASSES`.
+const DIGCF_SEMUA_HADIR: u32 = 0x02 | 0x04;
+/// `DIGCF_PRESENT | DIGCF_DEVICEINTERFACE`.
+const DIGCF_ANTARMUKA_HADIR: u32 = 0x02 | 0x10;
+/// `DEVPROP_TYPE_UINT32` dan `DEVPROP_TYPE_STRING`.
+const JENIS_DEVPROP_UINT32: u32 = 0x0000_0007;
+const JENIS_DEVPROP_STRING: u32 = 0x0000_0012;
+/// `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX` (usbioctl.h):
+/// `CTL_CODE(FILE_DEVICE_USB, 274, METHOD_BUFFERED, FILE_ANY_ACCESS)`.
+const IOCTL_USB_NODE_CONNECTION_EX: u32 = 0x0022_0448;
+/// Kelas perangkat jaringan (`GUID_DEVCLASS_NET`) di registry.
+const KELAS_NET: &str =
+    "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e972-e325-11ce-bfc1-08002be10318}";
+
+/// `GUID_DEVINTERFACE_USB_HUB`: antarmuka hub USB induk.
+const GUID_ANTARMUKA_USB_HUB: Guid = Guid {
+    data1: 0xf18a_0e88,
+    data2: 0xc30c,
+    data3: 0x11d0,
+    data4: [0x88, 0x15, 0x00, 0xa0, 0xc9, 0x06, 0xbe, 0xd8],
+};
+
+/// `GUID_DEVCLASS_BLUETOOTH`: kelas perangkat Bluetooth.
+const GUID_KELAS_BLUETOOTH: Guid = Guid {
+    data1: 0xe0cb_f06c,
+    data2: 0xcd8b,
+    data3: 0x4647,
+    data4: [0xbb, 0x8a, 0x26, 0x3b, 0x43, 0xf0, 0xf9, 0x74],
+};
+
+/// Kunci properti perangkat (`DEVPROPKEY`).
+#[repr(C)]
+struct DevPropKey {
+    fmtid: Guid,
+    pid: u32,
+}
+
+/// `DEVPKEY_Device_Parent`: ID instans perangkat induk.
+const DEVPKEY_DEVICE_PARENT: DevPropKey = DevPropKey {
+    fmtid: Guid {
+        data1: 0x4340_a6c5,
+        data2: 0x93fa,
+        data3: 0x4706,
+        data4: [0x97, 0x2c, 0x7b, 0x64, 0x80, 0x08, 0xa5, 0xa7],
+    },
+    pid: 8,
+};
+
+/// `DEVPKEY_PciDevice_CurrentLinkSpeed`: kecepatan tautan PCIe saat ini.
+const DEVPKEY_PCIE_LINK_SPEED: DevPropKey = DevPropKey {
+    fmtid: Guid {
+        data1: 0x3ab2_2e31,
+        data2: 0x8264,
+        data3: 0x4b4e,
+        data4: [0x9a, 0xf5, 0xa8, 0xd2, 0xd8, 0xe3, 0x3e, 0x62],
+    },
+    pid: 9,
+};
+
+/// `DEVPKEY_PciDevice_MaxLinkSpeed`: kecepatan tautan PCIe maksimum perangkat.
+const DEVPKEY_PCIE_LINK_SPEED_MAKS: DevPropKey = DevPropKey {
+    fmtid: Guid {
+        data1: 0x3ab2_2e31,
+        data2: 0x8264,
+        data3: 0x4b4e,
+        data4: [0x9a, 0xf5, 0xa8, 0xd2, 0xd8, 0xe3, 0x3e, 0x62],
+    },
+    pid: 11,
+};
+
+/// `MIB_IF_TABLE2` (netioapi.h): jumlah baris lalu baris disimpan langsung
+/// di belakangnya (array sebaris, bukan penunjuk), dengan penyelarasan 8 bita.
+#[repr(C)]
+struct MibIfTable2 {
+    jumlah: u32,
+    sejajar: u32,
+}
+
+/// `MIB_IF_ROW2` (ifmib.h): satu antarmuka jaringan beserta kecepatannya.
+#[repr(C)]
+struct MibIfRow2 {
+    interface_luid: u64,
+    interface_index: u32,
+    interface_guid: Guid,
+    alias: [u16; PANJANG_TEKS_IF],
+    description: [u16; PANJANG_TEKS_IF],
+    physical_address_length: u32,
+    physical_address: [u8; 32],
+    permanent_physical_address: [u8; 32],
+    mtu: u32,
+    tipe: u32,
+    tunnel_type: u32,
+    media_type: u32,
+    physical_medium_type: u32,
+    access_type: u32,
+    direction_type: u32,
+    bendera: u8,
+    oper_status: u32,
+    admin_status: u32,
+    media_connect_state: u32,
+    network_guid: Guid,
+    connection_type: u32,
+    transmit_link_speed: u64,
+    receive_link_speed: u64,
+    in_octets: u64,
+    in_ucast_pkts: u64,
+    in_nucast_pkts: u64,
+    in_discards: u64,
+    in_errors: u64,
+    in_unknown_protos: u64,
+    out_octets: u64,
+    out_ucast_pkts: u64,
+    out_nucast_pkts: u64,
+    out_discards: u64,
+    out_errors: u64,
+    out_queue_length: u64,
+    /// Enam medan `ULONG64` terakhir `MIB_IF_ROW2` yang tidak dipakai CADiag;
+    /// disimpan agar ukuran struct sama dengan ABI Windows (1352 bita di 64-bit).
+    _sisa: [u64; 6],
+}
+
+#[link(name = "iphlpapi")]
+unsafe extern "system" {
+    fn GetIfTable2(tabel: *mut *mut MibIfTable2) -> u32;
+    fn FreeMibTable(memori: *mut c_void);
+}
+
+#[link(name = "setupapi")]
+unsafe extern "system" {
+    fn SetupDiGetDeviceRegistryPropertyW(
+        set: *mut c_void,
+        data: *mut SpDevinfoData,
+        properti: u32,
+        jenis: *mut u32,
+        buf: *mut u8,
+        ukuran: u32,
+        perlu: *mut u32,
+    ) -> i32;
+    fn SetupDiGetDevicePropertyW(
+        set: *mut c_void,
+        data: *mut SpDevinfoData,
+        kunci: *const DevPropKey,
+        jenis: *mut u32,
+        buf: *mut u8,
+        ukuran: u32,
+        perlu: *mut u32,
+        bendera: u32,
+    ) -> i32;
+}
+
+/// Teks UTF-16 berakhiran nol dari buffer tetap `[u16]`.
+fn utf16_buf(buf: &[u16], panjang: u32) -> String {
+    let ukuran = usize::try_from(panjang).unwrap_or(0).min(buf.len());
+    let akhir = buf
+        .get(..ukuran)
+        .and_then(|s| s.iter().position(|c| *c == 0))
+        .unwrap_or(ukuran);
+    String::from_utf16_lossy(buf.get(..akhir).unwrap_or(&[]))
+        .trim()
+        .to_string()
+}
+
+/// Teks medan `WCHAR` apa adanya sampai nol pertama.
+fn teks_medan(bit: &[u16]) -> String {
+    let akhir = bit.iter().position(|c| *c == 0).unwrap_or(bit.len());
+    String::from_utf16_lossy(bit.get(..akhir).unwrap_or(&[]))
+        .trim()
+        .to_string()
+}
+
+/// GUID dalam bentuk teks `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`.
+fn teks_guid(g: &Guid) -> String {
+    let [a, b, c, d, e, f, g8, h] = g.data4;
+    format!(
+        "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+        g.data1, g.data2, g.data3, a, b, c, d, e, f, g8, h
+    )
+}
+
+/// Angka 16 bit little-endian dari bita ke-`posisi`.
+fn baca_u16_le(bit: &[u8], posisi: usize) -> Option<u16> {
+    let potong = bit.get(posisi..posisi.checked_add(2)?)?;
+    let mut kotak = [0u8; 2];
+    kotak.copy_from_slice(potong);
+    Some(u16::from_le_bytes(kotak))
+}
+
+/// Alamat MAC `AA:BB:CC:DD:EE:FF` dari medan `PhysicalAddress`.
+fn mac_dari_bit(bit: &[u8], panjang: u32) -> Option<String> {
+    let jumlah = usize::try_from(panjang).ok()?;
+    if jumlah == 0 {
+        return None;
+    }
+    let bagian = bit.get(..jumlah)?;
+    let teks: Vec<String> = bagian.iter().map(|b| format!("{b:02X}")).collect();
+    Some(teks.join(":"))
+}
+
+/// Kecepatan maksimum tiap adaptor: pasangan (GUID antarmuka, Mbps).
+///
+/// Diambil dari daftar kecepatan yang didukung driver (`Ndi\Params\*SpeedDuplex\Enum`
+/// di registry kelas Net); adaptor tanpa daftar itu (misalnya nirkabel) tidak
+/// masuk daftar ini.
+fn peta_kecepatan_maks() -> Vec<(String, u64)> {
+    let mut hasil = Vec::new();
+    for anak in reg_subkunci(KELAS_NET) {
+        let sub = format!("{KELAS_NET}\\{anak}");
+        let Some(id) = reg_teks_sub(&sub, "NetCfgInstanceId") else {
+            continue;
+        };
+        let enum_sub = format!("{sub}\\Ndi\\Params\\*SpeedDuplex\\Enum");
+        let label: Vec<String> = (0..16u32)
+            .filter_map(|nomor| reg_teks_sub(&enum_sub, &nomor.to_string()))
+            .collect();
+        if let Some(maks) = kecepatan_maks_dari_label(label.iter().map(String::as_str)) {
+            hasil.push((id.to_ascii_uppercase(), maks));
+        }
+    }
+    hasil
+}
+
+/// Bagian port: adaptor jaringan fisik dari `GetIfTable2`.
+///
+/// Antarmuka perangkat lunak (loopback, terowongan, virtual) dilewati karena
+/// yang diminta FR-06 adalah port dan perangkat nyata; kecepatan saat ini dari
+/// `TransmitLinkSpeed`, kecepatan maksimum dari daftar kecepatan driver.
+pub fn jaringan() -> Result<Vec<MentahJaringan>, Reason> {
+    let mut tabel: *mut MibIfTable2 = ptr::null_mut();
+    // SAFETY: GetIfTable2 mengalokasikan tabel dan menulis penunjuknya ke
+    // `tabel`; tabel dibebaskan dengan FreeMibTable di akhir fungsi.
+    let kode = unsafe { GetIfTable2(&mut tabel) };
+    if kode != 0 || tabel.is_null() {
+        return Err(alasan(format!("GetIfTable2 gagal: kode {kode}")));
+    }
+    let maks_maks = peta_kecepatan_maks();
+    let mut hasil = Vec::new();
+    // SAFETY: `tabel` sah dan tidak nol; `MIB_IF_TABLE2` menyimpan jumlah baris
+    // di bita 0-3 lalu baris pertama di bita 8 (selaras 8).
+    let jumlah = unsafe { (*tabel).jumlah as usize };
+    let baris = unsafe { tabel.cast::<u8>().add(8).cast::<MibIfRow2>() };
+    for indeks in 0..jumlah.min(256) {
+        // SAFETY: `indeks` kurang dari jumlah baris pada tabel sebaris.
+        let satu = unsafe { &*baris.add(indeks) };
+        if satu.bendera & BENDERA_HARDWARE == 0 {
+            continue;
+        }
+        if satu.tipe == TIPE_LOOPBACK || satu.tipe == TIPE_TUNNEL {
+            continue;
+        }
+        let nama = {
+            let deskripsi = teks_medan(&satu.description);
+            if deskripsi.is_empty() {
+                Some(teks_medan(&satu.alias)).filter(|a| !a.is_empty())
+            } else {
+                Some(deskripsi)
+            }
+        };
+        let mac = mac_dari_bit(&satu.physical_address, satu.physical_address_length);
+        let (link_speed_mbps, alasan_link) =
+            if satu.media_connect_state == TAUTAN_TERSAMBUNG && satu.transmit_link_speed > 0 {
+                (Some(satu.transmit_link_speed / 1_000_000), None)
+            } else {
+                (
+                    None,
+                    Some(format!(
+                        "tidak ada tautan aktif (status sambungan {}, kecepatan {} bps)",
+                        satu.media_connect_state, satu.transmit_link_speed
+                    )),
+                )
+            };
+        let kunci = teks_guid(&satu.interface_guid).to_ascii_uppercase();
+        let (max_speed_mbps, alasan_maks) = match maks_maks.iter().find(|(guid, _)| *guid == kunci)
+        {
+            Some((_, maks)) => (Some(*maks), None),
+            None => (
+                None,
+                Some(
+                    "driver tidak memuat daftar kecepatan yang didukung (Speed & Duplex)"
+                        .to_string(),
+                ),
+            ),
+        };
+        hasil.push(MentahJaringan {
+            nama,
+            mac,
+            link_speed_mbps,
+            max_speed_mbps,
+            alasan_link,
+            alasan_maks,
+            wireless: satu.tipe == TIPE_IEEE80211,
+        });
+    }
+    // SAFETY: `tabel` dibuat GetIfTable2 dan belum dibebaskan.
+    unsafe {
+        FreeMibTable(tabel.cast());
+    }
+    Ok(hasil)
+}
+
+/// Menjalankan `f` untuk setiap perangkat hadir pada satu enumerator.
+///
+/// `f` menerima himpunan perangkat, data perangkat, dan ID instansnya.
+fn perjalanan_enumerator(
+    enumerator: &str,
+    f: &mut dyn FnMut(*mut c_void, *mut SpDevinfoData, &str),
+) -> Result<(), Reason> {
+    let nama = lebar(enumerator);
+    // SAFETY: GUID kelas nol dengan enumerator memilih semua kelas pada
+    // enumerator itu; `nama` berakhiran nol dan hidup selama panggilan.
+    let set = unsafe {
+        SetupDiGetClassDevsW(
+            ptr::null(),
+            nama.as_ptr(),
+            ptr::null_mut(),
+            DIGCF_SEMUA_HADIR,
+        )
+    };
+    if set.is_null() || set as isize == -1 {
+        return Err(alasan(format!(
+            "SetupDiGetClassDevsW (enumerator {enumerator}) gagal: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    for indeks in 0..512u32 {
+        let mut data = SpDevinfoData {
+            cb_size: u32::try_from(std::mem::size_of::<SpDevinfoData>()).unwrap_or(0),
+            class_guid: Guid::kosong(),
+            dev_inst: 0,
+            reserved: 0,
+        };
+        // SAFETY: `set` sah; `data` milik kita dengan `cb_size` benar.
+        let ok = unsafe { SetupDiEnumDeviceInfo(set, indeks, &mut data) };
+        if ok == 0 {
+            break;
+        }
+        let mut buf = [0u16; 512];
+        let mut perlu: u32 = 0;
+        // SAFETY: buffer 512 u16 dan ukurannya dikirim benar; `perlu` milik kita.
+        let ok = unsafe {
+            SetupDiGetDeviceInstanceIdW(set, &mut data, buf.as_mut_ptr(), 512, &mut perlu)
+        };
+        if ok == 0 || perlu == 0 {
+            continue;
+        }
+        let instans = utf16_buf(&buf, perlu);
+        if instans.is_empty() {
+            continue;
+        }
+        f(set, &mut data, &instans);
+    }
+    // SAFETY: `set` dibuat di sini dan belum dimusnahkan.
+    unsafe {
+        SetupDiDestroyDeviceInfoList(set);
+    }
+    Ok(())
+}
+
+/// Teks properti registry perangkat (`SPDRP_*`), bila ada.
+fn properti_registry_teks(
+    set: *mut c_void,
+    data: *mut SpDevinfoData,
+    properti: u32,
+) -> Option<String> {
+    let mut jenis: u32 = 0;
+    let mut perlu: u32 = 0;
+    // SAFETY: panggilan dengan buffer nol hanya menanyakan ukuran.
+    unsafe {
+        SetupDiGetDeviceRegistryPropertyW(
+            set,
+            data,
+            properti,
+            &mut jenis,
+            ptr::null_mut(),
+            0,
+            &mut perlu,
+        );
+    }
+    if perlu == 0 || perlu > 8192 {
+        return None;
+    }
+    let mut buf = vec![0u8; perlu as usize];
+    // SAFETY: buffer sepanjang `perlu` bita yang baru ditanyakan.
+    let ok = unsafe {
+        SetupDiGetDeviceRegistryPropertyW(
+            set,
+            data,
+            properti,
+            &mut jenis,
+            buf.as_mut_ptr(),
+            perlu,
+            &mut perlu,
+        )
+    };
+    if ok == 0 || jenis != REG_SZ {
+        return None;
+    }
+    let teks = utf16_dari_bit(&buf, 0).trim().to_string();
+    (!teks.is_empty()).then_some(teks)
+}
+
+/// Nama perangkat: nama ramah bila ada, selain itu deskripsi perangkat.
+fn nama_perangkat(set: *mut c_void, data: *mut SpDevinfoData) -> Option<String> {
+    properti_registry_teks(set, data, SPDRP_FRIENDLYNAME)
+        .or_else(|| properti_registry_teks(set, data, SPDRP_DEVICEDESC))
+}
+
+/// Teks properti perangkat (`DEVPROP_TYPE_STRING`), bila ada.
+fn properti_teks(set: *mut c_void, data: *mut SpDevinfoData, kunci: &DevPropKey) -> Option<String> {
+    let mut jenis: u32 = 0;
+    let mut perlu: u32 = 0;
+    // SAFETY: panggilan dengan buffer nol hanya menanyakan ukuran.
+    unsafe {
+        SetupDiGetDevicePropertyW(
+            set,
+            data,
+            kunci,
+            &mut jenis,
+            ptr::null_mut(),
+            0,
+            &mut perlu,
+            0,
+        );
+    }
+    if perlu == 0 || perlu > 8192 {
+        return None;
+    }
+    let mut buf = vec![0u8; perlu as usize];
+    // SAFETY: buffer sepanjang `perlu` bita yang baru ditanyakan.
+    let ok = unsafe {
+        SetupDiGetDevicePropertyW(
+            set,
+            data,
+            kunci,
+            &mut jenis,
+            buf.as_mut_ptr(),
+            perlu,
+            &mut perlu,
+            0,
+        )
+    };
+    if ok == 0 || jenis != JENIS_DEVPROP_STRING {
+        return None;
+    }
+    let teks = utf16_dari_bit(&buf, 0).trim().to_string();
+    (!teks.is_empty()).then_some(teks)
+}
+
+/// Angka 32 bit properti perangkat (`DEVPROP_TYPE_UINT32`), bila ada.
+fn properti_u32(set: *mut c_void, data: *mut SpDevinfoData, kunci: &DevPropKey) -> Option<u32> {
+    let mut jenis: u32 = 0;
+    let mut perlu: u32 = 0;
+    // SAFETY: panggilan dengan buffer nol hanya menanyakan ukuran.
+    unsafe {
+        SetupDiGetDevicePropertyW(
+            set,
+            data,
+            kunci,
+            &mut jenis,
+            ptr::null_mut(),
+            0,
+            &mut perlu,
+            0,
+        );
+    }
+    if !(4..=64).contains(&perlu) {
+        return None;
+    }
+    let mut buf = vec![0u8; perlu as usize];
+    // SAFETY: buffer sepanjang `perlu` bita yang baru ditanyakan.
+    let ok = unsafe {
+        SetupDiGetDevicePropertyW(
+            set,
+            data,
+            kunci,
+            &mut jenis,
+            buf.as_mut_ptr(),
+            perlu,
+            &mut perlu,
+            0,
+        )
+    };
+    if ok == 0 || jenis != JENIS_DEVPROP_UINT32 {
+        return None;
+    }
+    baca_u32_le(&buf, 0)
+}
+
+/// Nilai DWORD registry di bawah satu subkunci HKLM.
+fn reg_u32_sub(subkunci: &str, nama: &str) -> Option<u32> {
+    let (jenis, isi) = reg_nilai_sub(subkunci, nama)?;
+    if jenis != REG_DWORD {
+        return None;
+    }
+    let mut kotak = [0u8; 4];
+    kotak.copy_from_slice(isi.get(..4)?);
+    Some(u32::from_le_bytes(kotak))
+}
+
+/// Prefix induk dan port dari ID instans perangkat USB, misalnya
+/// `USB\VID_x&PID_y\6&3A9232B3&0&3` menjadi (`6&3a9232b3&0`, 3).
+///
+/// ID berbasis nomor seri (tanpa `&`) bukan kunci porta: `None`.
+fn kunci_dari_instance(instans: &str) -> Option<(String, u32)> {
+    let (_, sufiks) = instans.rsplit_once('\\')?;
+    let (prefix, port) = sufiks.rsplit_once('&')?;
+    if !prefix.contains('&') {
+        return None;
+    }
+    let port: u32 = port.parse().ok()?;
+    Some((prefix.to_ascii_lowercase(), port))
+}
+
+/// Kandidat kunci (prefix hub, port) untuk satu perangkat USB.
+///
+/// Perangkat langsung pada hub dikenali dari sufiks ID instansnya; perangkat
+/// dengan nomor seri memakai induk (`DEVPKEY_Device_Parent`) dan nilai
+/// `Address` registry.
+fn kandidat_kunci_usb(
+    set: *mut c_void,
+    data: *mut SpDevinfoData,
+    instans: &str,
+) -> Vec<(String, u32)> {
+    let mut kandidat = Vec::new();
+    if let Some(kunci) = kunci_dari_instance(instans) {
+        kandidat.push(kunci);
+    }
+    if let Some(induk) = properti_teks(set, data, &DEVPKEY_DEVICE_PARENT) {
+        if let Some(kunci) = kunci_dari_instance(&induk) {
+            kandidat.push(kunci);
+        }
+        let prefix = reg_teks_sub(&format!("{AWALAN_ENUM}{induk}"), "ParentIdPrefix");
+        let port = reg_u32_sub(&format!("{AWALAN_ENUM}{instans}"), "Address");
+        if let (Some(prefix), Some(port)) = (prefix, port) {
+            kandidat.push((prefix.to_ascii_lowercase(), port));
+        }
+    }
+    kandidat
+}
+
+/// Kecepatan tiap port hub yang terpakai beserta VID/PID descriptor-nya.
+struct PortHub {
+    /// Prefix hub pemilik port ini (`ParentIdPrefix` hub).
+    prefix: String,
+    /// Nomor port pada hub.
+    port: u32,
+    /// Kode `USB_DEVICE_SPEED` yang dilaporkan hub.
+    kode: u8,
+    /// ID vendor dari descriptor perangkat (0 bila tidak terbaca).
+    vid: u16,
+    /// ID produk dari descriptor perangkat (0 bila tidak terbaca).
+    pid: u16,
+}
+
+/// Kecepatan tiap port hub yang terpakai.
+///
+/// Hub dienumerasi lewat `GUID_DEVINTERFACE_USB_HUB`; tiap port dibaca dengan
+/// `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX` (baca saja). Hub yang tidak
+/// bisa dibuka dilewati, sehingga kecepatan perangkat di bawahnya menjadi
+/// tidak tersedia dengan alasan.
+fn kecepatan_port_usb() -> Vec<PortHub> {
+    let mut hasil = Vec::new();
+    // SAFETY: GUID tetap; enumerator dan induk jendela nol sah untuk enumerasi
+    // antarmuka perangkat. Hasilnya HDEVINFO yang dimusnahkan di akhir fungsi.
+    let set = unsafe {
+        SetupDiGetClassDevsW(
+            &GUID_ANTARMUKA_USB_HUB,
+            ptr::null(),
+            ptr::null_mut(),
+            DIGCF_ANTARMUKA_HADIR,
+        )
+    };
+    if set.is_null() || set as isize == -1 {
+        return hasil;
+    }
+    for indeks in 0..64u32 {
+        let mut did = SpDeviceInterfaceData {
+            cb_size: u32::try_from(std::mem::size_of::<SpDeviceInterfaceData>()).unwrap_or(0),
+            interface_class_guid: Guid::kosong(),
+            flags: 0,
+            reserved: 0,
+        };
+        // SAFETY: `set` sah; `did` milik kita dengan `cb_size` benar.
+        let ok = unsafe {
+            SetupDiEnumDeviceInterfaces(
+                set,
+                ptr::null_mut(),
+                &GUID_ANTARMUKA_USB_HUB,
+                indeks,
+                &mut did,
+            )
+        };
+        if ok == 0 {
+            break;
+        }
+        let mut perlu: u32 = 0;
+        // SAFETY: panggilan dengan penunjuk data nol hanya menanyakan ukuran.
+        unsafe {
+            SetupDiGetDeviceInterfaceDetailW(
+                set,
+                &mut did,
+                ptr::null_mut(),
+                0,
+                &mut perlu,
+                ptr::null_mut(),
+            );
+        }
+        if perlu == 0 || perlu > 8192 {
+            continue;
+        }
+        let mut buf = vec![0u8; perlu as usize];
+        let kepala: u32 = if cfg!(target_pointer_width = "64") {
+            8
+        } else {
+            6
+        };
+        tulis_u32_le(&mut buf, 0, kepala);
+        let mut data = SpDevinfoData {
+            cb_size: u32::try_from(std::mem::size_of::<SpDevinfoData>()).unwrap_or(0),
+            class_guid: Guid::kosong(),
+            dev_inst: 0,
+            reserved: 0,
+        };
+        // SAFETY: buffer sepanjang `perlu` bita; `data` diisi API bila berhasil.
+        let ok = unsafe {
+            SetupDiGetDeviceInterfaceDetailW(
+                set,
+                &mut did,
+                buf.as_mut_ptr().cast(),
+                perlu,
+                &mut perlu,
+                (&mut data as *mut SpDevinfoData).cast(),
+            )
+        };
+        if ok == 0 {
+            continue;
+        }
+        let jalur = utf16_dari_bit(&buf, 4);
+        if jalur.is_empty() {
+            continue;
+        }
+        let mut nama = [0u16; 512];
+        let mut perlu_nama: u32 = 0;
+        // SAFETY: buffer 512 u16 dan ukurannya dikirim benar.
+        let ok = unsafe {
+            SetupDiGetDeviceInstanceIdW(set, &mut data, nama.as_mut_ptr(), 512, &mut perlu_nama)
+        };
+        if ok == 0 || perlu_nama == 0 {
+            continue;
+        }
+        let instans = utf16_buf(&nama, perlu_nama);
+        let Some(prefix) = reg_teks_sub(&format!("{AWALAN_ENUM}{instans}"), "ParentIdPrefix")
+        else {
+            continue;
+        };
+        let prefix = prefix.to_ascii_lowercase();
+        for (port, kode, vid, pid) in koneksi_hub(&jalur) {
+            hasil.push(PortHub {
+                prefix: prefix.clone(),
+                port,
+                kode,
+                vid,
+                pid,
+            });
+        }
+    }
+    // SAFETY: `set` dibuat di atas dan belum dimusnahkan.
+    unsafe {
+        SetupDiDestroyDeviceInfoList(set);
+    }
+    hasil
+}
+
+/// Port terpakai pada satu hub: (nomor port, kode kecepatan, VID, PID).
+///
+/// Hub dibuka hanya untuk membaca (`GENERIC_READ`, cadangan tanpa hak akses);
+/// port dibaca 1 sampai 16 dan berhenti saat hub menolak nomor port.
+fn koneksi_hub(jalur: &str) -> Vec<(u32, u8, u16, u16)> {
+    let mut hasil = Vec::new();
+    let nama = lebar(jalur);
+    let mut handle: *mut c_void = ptr::null_mut();
+    for akses in [AKSES_BACA, 0u32] {
+        // SAFETY: `nama` berakhiran nol dan hidup selama panggilan; tidak ada
+        // hak tulis yang diminta.
+        let h = unsafe {
+            CreateFileW(
+                nama.as_ptr(),
+                akses,
+                BAGI_BACA_TULIS,
+                ptr::null_mut(),
+                BUKA_YANG_ADA,
+                0,
+                ptr::null_mut(),
+            )
+        };
+        if !h.is_null() && h as isize != -1 {
+            handle = h;
+            break;
+        }
+    }
+    if handle.is_null() {
+        return hasil;
+    }
+    for port in 1..=16u32 {
+        let mut buf = vec![0u8; 1024];
+        tulis_u32_le(&mut buf, 0, port);
+        let mut kembali: u32 = 0;
+        // SAFETY: buffer 1024 bita; `ConnectionIndex` di bita 0-3; IOCTL ini
+        // hanya membaca informasi koneksi, tidak mengubah perangkat.
+        let ok = unsafe {
+            DeviceIoControl(
+                handle,
+                IOCTL_USB_NODE_CONNECTION_EX,
+                buf.as_mut_ptr().cast(),
+                1024,
+                buf.as_mut_ptr().cast(),
+                1024,
+                &mut kembali,
+                ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            break;
+        }
+        // `USB_NODE_CONNECTION_INFORMATION_EX` adalah struct terpadatkan (pack 1):
+        // ConnectionStatus ada di bita 31-34; 0 = NoDeviceConnected,
+        // 1 = DeviceConnected. `Speed` di bita 23, `idVendor`/`idProduct`
+        // descriptor di bita 12-15.
+        if baca_u32_le(&buf, 31) != Some(1) {
+            continue;
+        }
+        if let Some(kode) = buf.get(23).copied() {
+            let vid = baca_u16_le(&buf, 12).unwrap_or(0);
+            let pid = baca_u16_le(&buf, 14).unwrap_or(0);
+            hasil.push((port, kode, vid, pid));
+        }
+    }
+    // SAFETY: `handle` dari CreateFileW dan belum ditutup.
+    unsafe {
+        CloseHandle(handle);
+    }
+    hasil
+}
+
+/// Enumerasi perangkat USB yang hadir (enumerator `USB`).
+///
+/// Kecepatan dicari dari port hubyang cocok dengan perangkat (prefix hub dan
+/// port, atau lewat induknya). Bila itu tidak cocok, dipakai descriptor
+/// VID/PID yang sama pada port hub, asalkan semua port ber-Vid/Pid itu
+/// melaporkan kecepatan yang sama.
+pub fn usb() -> Result<Vec<MentahUsb>, Reason> {
+    let peta = kecepatan_port_usb();
+    let mut hasil = Vec::new();
+    {
+        let mut kumpul = |set: *mut c_void, data: *mut SpDevinfoData, instans: &str| {
+            let nama = nama_perangkat(set, data);
+            let (vendor_id, product_id) = id_usb(instans);
+            let kandidat = kandidat_kunci_usb(set, data, instans);
+            let temuan = peta.iter().find(|p| {
+                kandidat
+                    .iter()
+                    .any(|(pre, port)| *pre == p.prefix && *port == p.port)
+            });
+            let kode = match temuan {
+                Some(p) => Some(p.kode),
+                None => kode_dari_vid_pid(&peta, vendor_id.as_deref(), product_id.as_deref()),
+            };
+            let (speed_mbps, alasan_kecepatan) = match kode {
+                Some(kode) => match kecepatan_usb_dari_kode(kode) {
+                    Ok(mbps) => (Some(mbps), None),
+                    Err(sebab) => (None, Some(sebab.to_string())),
+                },
+                None => (
+                    None,
+                    Some("kecepatan tautan USB tidak terbaca dari hub induk".to_string()),
+                ),
+            };
+            hasil.push(MentahUsb {
+                nama,
+                vendor_id,
+                product_id,
+                speed_mbps,
+                alasan_kecepatan,
+            });
+        };
+        perjalanan_enumerator("USB", &mut kumpul)?;
+    }
+    Ok(hasil)
+}
+
+/// Kode kecepatan dari VID/PID yang sama pada port hub, bila seragam.
+fn kode_dari_vid_pid(
+    peta: &[PortHub],
+    vendor_id: Option<&str>,
+    product_id: Option<&str>,
+) -> Option<u8> {
+    let vid = u16::from_str_radix(vendor_id?, 16).ok()?;
+    let pid = u16::from_str_radix(product_id?, 16).ok()?;
+    let mut kode: Option<u8> = None;
+    for p in peta.iter().filter(|p| p.vid == vid && p.pid == pid) {
+        match kode {
+            Some(k) if k != p.kode => return None,
+            _ => kode = Some(p.kode),
+        }
+    }
+    kode
+}
+
+/// Enumerasi perangkat PCI yang hadir (enumerator `PCI`).
+///
+/// Kecepatan tautan PCIe dibaca dari `DEVPKEY_PciDevice_CurrentLinkSpeed`;
+/// bila driver tidak menyediakannya, medan itu tidak tersedia dengan alasan.
+pub fn pci() -> Result<Vec<MentahPci>, Reason> {
+    let mut hasil = Vec::new();
+    {
+        let mut kumpul = |set: *mut c_void, data: *mut SpDevinfoData, instans: &str| {
+            let nama = nama_perangkat(set, data);
+            let (vendor_id, device_id) = id_pci(instans);
+            let (link_speed, alasan_kecepatan) = match properti_u32(
+                set,
+                data,
+                &DEVPKEY_PCIE_LINK_SPEED,
+            ) {
+                Some(kode) => match label_kecepatan_pcie(kode) {
+                    Some(label) => {
+                        let maks = properti_u32(set, data, &DEVPKEY_PCIE_LINK_SPEED_MAKS)
+                            .and_then(label_kecepatan_pcie);
+                        let teks = match maks {
+                            Some(m) => format!("{label} (maks {m})"),
+                            None => label.to_string(),
+                        };
+                        (Some(teks), None)
+                    }
+                    None => (
+                        None,
+                        Some(format!("kode kecepatan tautan PCIe {kode} tidak dikenal")),
+                    ),
+                },
+                None => (
+                    None,
+                    Some(
+                        "DEVPKEY_PciDevice_CurrentLinkSpeed tidak disediakan untuk perangkat ini"
+                            .to_string(),
+                    ),
+                ),
+            };
+            hasil.push(MentahPci {
+                nama,
+                vendor_id,
+                device_id,
+                link_speed,
+                alasan_kecepatan,
+            });
+        };
+        perjalanan_enumerator("PCI", &mut kumpul)?;
+    }
+    Ok(hasil)
+}
+
+/// Nama perangkat Bluetooth yang hadir (kelas Bluetooth).
+pub fn bluetooth() -> Result<Vec<String>, Reason> {
+    // SAFETY: GUID tetap; hanya perangkat hadir yang diminta.
+    let set =
+        unsafe { SetupDiGetClassDevsW(&GUID_KELAS_BLUETOOTH, ptr::null(), ptr::null_mut(), 0x02) };
+    if set.is_null() || set as isize == -1 {
+        return Err(alasan(format!(
+            "SetupDiGetClassDevsW (kelas Bluetooth) gagal: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    let mut hasil: Vec<String> = Vec::new();
+    for indeks in 0..64u32 {
+        let mut data = SpDevinfoData {
+            cb_size: u32::try_from(std::mem::size_of::<SpDevinfoData>()).unwrap_or(0),
+            class_guid: Guid::kosong(),
+            dev_inst: 0,
+            reserved: 0,
+        };
+        // SAFETY: `set` sah; `data` milik kita dengan `cb_size` benar.
+        let ok = unsafe { SetupDiEnumDeviceInfo(set, indeks, &mut data) };
+        if ok == 0 {
+            break;
+        }
+        if let Some(nama) = nama_perangkat(set, &mut data)
+            && !hasil.contains(&nama)
+        {
+            hasil.push(nama);
+        }
+    }
+    // SAFETY: `set` dibuat di atas dan belum dimusnahkan.
+    unsafe {
+        SetupDiDestroyDeviceInfoList(set);
+    }
+    Ok(hasil)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1321,5 +2239,68 @@ mod tests {
             os.architecture.value().map(String::as_str),
             Some(std::env::consts::ARCH)
         );
+    }
+
+    #[test]
+    fn port_hub_usb_terbaca_di_windows() {
+        let peta = kecepatan_port_usb();
+        assert!(!peta.is_empty(), "minimal satu hub punya port terpakai");
+        assert!(
+            peta.iter().any(|p| p.kode <= 3),
+            "kode kecepatan USB harus termasuk yang dikenal"
+        );
+        assert!(
+            peta.iter().any(|p| p.vid != 0 && p.pid != 0),
+            "descriptor port hub memuat VID dan PID"
+        );
+    }
+
+    /// Ukuran `MIB_IF_ROW2` di ABI Windows 64-bit; baris pada tabel sebaris
+    /// `GetIfTable2` melangkah sebesar ini.
+    #[test]
+    fn ukuran_baris_if_table_sesuai_windows() {
+        if cfg!(target_pointer_width = "64") {
+            assert_eq!(std::mem::size_of::<MibIfRow2>(), 1_352);
+        }
+    }
+
+    #[test]
+    fn jaringan_terbaca_di_windows() {
+        let daftar = jaringan().unwrap_or_else(|e| panic!("jaringan harus terbaca: {e}"));
+        assert!(!daftar.is_empty(), "harus ada adaptor jaringan fisik");
+        assert!(
+            daftar
+                .iter()
+                .any(|j| j.nama.as_deref().is_some_and(|n| !n.trim().is_empty())),
+            "satu adaptor harus punya nama"
+        );
+        assert!(
+            daftar.iter().any(|j| j.mac.is_some()),
+            "satu adaptor harus punya alamat MAC"
+        );
+    }
+
+    #[test]
+    fn usb_dan_pci_terbaca_di_windows() {
+        let daftar_usb = usb().unwrap_or_else(|e| panic!("USB harus terbaca: {e}"));
+        assert!(daftar_usb.len() >= 2, "PC uji punya beberapa perangkat USB");
+        assert!(
+            daftar_usb.iter().any(|u| u.vendor_id.is_some()),
+            "ID vendor USB harus terbaca dari ID instans"
+        );
+        assert!(
+            daftar_usb.iter().any(|u| u.speed_mbps.is_some()),
+            "minimal satu perangkat USB harus punya kecepatan dari hub"
+        );
+        let daftar_pci = pci().unwrap_or_else(|e| panic!("PCI harus terbaca: {e}"));
+        assert!(daftar_pci.len() >= 5, "PC uji punya banyak perangkat PCI");
+        assert!(
+            daftar_pci
+                .iter()
+                .any(|p| p.vendor_id.is_some() && p.device_id.is_some()),
+            "ID vendor dan device PCI harus terbaca dari ID instans"
+        );
+        let daftar_bt = bluetooth().unwrap_or_else(|e| panic!("Bluetooth harus terbaca: {e}"));
+        let _ = daftar_bt;
     }
 }

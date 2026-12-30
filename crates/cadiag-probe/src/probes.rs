@@ -1,11 +1,11 @@
-//! Probe tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai, dan sistem
-//! operasi.
+//! Probe tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai, port dan
+//! perangkat, serta sistem operasi.
 //!
-//! Keenam probe ini mengisi bagian `cpu`, `ram`, `board`, `gpu`, `battery`,
-//! dan `os`. Di Linux, probe RAM dan board butuh hak administrator karena
-//! tabel DMI di sysfs hanya bisa dibaca root; di Windows
-//! `GetSystemFirmwareTable` bisa dibaca tanpa hak administrator. Probe GPU dan
-//! baterai tidak butuh hak administrator di kedua sistem.
+//! Ketujuh probe ini mengisi bagian `cpu`, `ram`, `board`, `gpu`, `battery`,
+//! `ports`, dan `os`. Di Linux, probe RAM dan board butuh hak administrator
+//! karena tabel DMI di sysfs hanya bisa dibaca root; di Windows
+//! `GetSystemFirmwareTable` bisa dibaca tanpa hak administrator. Probe GPU,
+//! baterai, dan port tidak butuh hak administrator di kedua sistem.
 
 use std::sync::Arc;
 
@@ -15,6 +15,7 @@ use crate::baterai::baca_baterai;
 use crate::cpu::baca_cpu;
 use crate::gpu::baca_gpu;
 use crate::papan::baca_papan;
+use crate::ports::baca_ports;
 use crate::probe::{Bagian, DataBagian, Konteks, Probe};
 use crate::ram::baca_ram;
 use crate::sistem::baca_os;
@@ -132,6 +133,23 @@ impl Probe for ProbeOs {
     }
 }
 
+/// Probe bagian port dan perangkat (jaringan, USB, PCI, Bluetooth).
+pub struct ProbePorts;
+
+impl Probe for ProbePorts {
+    fn bagian(&self) -> Bagian {
+        Bagian::Ports
+    }
+
+    fn nama(&self) -> &'static str {
+        "port-perangkat"
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Ports(baca_ports()?))
+    }
+}
+
 /// Semua probe tahap 2, urut seperti bagian snapshot.
 pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
     vec![
@@ -140,6 +158,7 @@ pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
         Arc::new(ProbePapan),
         Arc::new(ProbeGpu),
         Arc::new(ProbeBaterai),
+        Arc::new(ProbePorts),
         Arc::new(ProbeOs),
     ]
 }

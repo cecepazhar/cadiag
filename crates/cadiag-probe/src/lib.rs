@@ -16,6 +16,10 @@
 //! Tahap 2 (CD-009): bagian baterai dan daya ([`baterai`], `IOCTL_BATTERY_*`
 //! dan `/sys/class/power_supply`).
 //!
+//! Tahap 2 (CD-010): bagian port dan perangkat ([`ports`], `GetIfTable2`,
+//! enumerasi SetupAPI, `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX`, dan
+//! sysfs `/sys/class/net`, `/sys/bus/usb`, `/sys/bus/pci`).
+//!
 //! Aturan yang dijaga crate ini:
 //!
 //! - Batas waktu baku tiap bagian [`BATAS_BAKU`] = 5 detik.
@@ -54,6 +58,7 @@ use plat_linux as plat;
 mod plat_windows;
 #[cfg(windows)]
 use plat_windows as plat;
+pub mod ports;
 mod probe;
 mod probes;
 pub mod ram;
@@ -64,4 +69,6 @@ mod tabel;
 pub use hak::adalah_admin;
 pub use jalankan::{BATAS_BAKU, Gagal, HasilProbe, SebabGagal, jalankan_semua};
 pub use probe::{Bagian, DataBagian, Konteks, Probe};
-pub use probes::{ProbeBaterai, ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbeRam, probe_tahap2};
+pub use probes::{
+    ProbeBaterai, ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbePorts, ProbeRam, probe_tahap2,
+};

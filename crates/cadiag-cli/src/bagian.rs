@@ -1,5 +1,5 @@
-//! Perintah data `cpu`, `ram`, `gpu`, `battery`, dan `summary`
-//! (FR-01, FR-02, FR-03, FR-04, FR-05).
+//! Perintah data `cpu`, `ram`, `gpu`, `battery`, `ports`, dan `summary`
+//! (FR-01, FR-02, FR-03, FR-04, FR-05, FR-06).
 //!
 //! Setiap perintah menjalankan probe bagiannya lewat penjalan yang sama dengan
 //! `doctor` (batas waktu 5 detik per bagian, isolasi panic, pemeriksaan hak
@@ -14,10 +14,10 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use cadiag_model::{Battery, Board, Cpu, Gpu, Os, Ram, Reason, Section};
+use cadiag_model::{Battery, Board, Cpu, Gpu, Os, Ports, Ram, Reason, Section};
 use cadiag_probe::{
     BATAS_BAKU, Bagian, DataBagian, HasilProbe, Konteks, Probe, ProbeBaterai, ProbeCpu, ProbeGpu,
-    ProbeOs, ProbePapan, ProbeRam, SebabGagal, adalah_admin, jalankan_semua,
+    ProbeOs, ProbePapan, ProbePorts, ProbeRam, SebabGagal, adalah_admin, jalankan_semua,
 };
 use cadiag_rules::Bahasa;
 
@@ -92,6 +92,13 @@ fn ke_gpu(hasil: &[HasilProbe]) -> Section<Gpu> {
 fn ke_baterai(hasil: &[HasilProbe]) -> Section<Battery> {
     ekstrak(hasil, Bagian::Battery, |d| match d {
         DataBagian::Battery(b) => Some(b),
+        _ => None,
+    })
+}
+
+fn ke_ports(hasil: &[HasilProbe]) -> Section<Ports> {
+    ekstrak(hasil, Bagian::Ports, |d| match d {
+        DataBagian::Ports(p) => Some(p),
         _ => None,
     })
 }
@@ -241,6 +248,28 @@ pub fn jalankan_baterai(
         ))
     };
     keluarkan(kode_hasil(&hasil, &[Bagian::Battery]), teks, out, err)
+}
+
+/// Menjalankan `cadiag ports`.
+pub fn jalankan_port(
+    bahasa: Bahasa,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    let hasil = jalankan_probe(vec![Arc::new(ProbePorts)]);
+    let bagian = ke_ports(&hasil);
+    let teks = if json {
+        keluaran::bagian_json("ports", &bagian, VERSI, bahasa)
+    } else {
+        Ok(manusia_bagian(
+            &bagian,
+            "ports",
+            tampilan::port_manusia,
+            bahasa,
+        ))
+    };
+    keluarkan(kode_hasil(&hasil, &[Bagian::Ports]), teks, out, err)
 }
 
 /// Menjalankan `cadiag summary`: CPU, RAM, board/BIOS, GPU, dan OS.

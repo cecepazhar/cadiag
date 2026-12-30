@@ -45,9 +45,8 @@ const BAGIAN: [&str; 11] = [
     "crash",
 ];
 
-const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 12] = [
+const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 11] = [
     &["storage"],
-    &["ports"],
     &["sensors"],
     &["software"],
     &["test", "cpu"],
@@ -221,6 +220,13 @@ fn doctor_json_terurai_dan_lengkap() -> Result<(), Galat> {
             .and_then(|v| v.as_str()),
         Some("ok"),
         "battery harus terbaca sejak CD-009"
+    );
+    assert_eq!(
+        cari("ports")
+            .and_then(|e| e.get("status"))
+            .and_then(|v| v.as_str()),
+        Some("ok"),
+        "ports harus terbaca sejak CD-010"
     );
     assert_eq!(
         cari("storage")
@@ -646,6 +652,104 @@ fn battery_manusia_mengikuti_bahasa() -> Result<(), Galat> {
     assert!(en.out.contains("Wear:"));
     assert!(en.out.contains("Cycle count:"));
     assert!(en.out.contains("Power rate:"));
+    Ok(())
+}
+
+#[test]
+fn ports_json_terurai_dan_berisi_data_nyata() -> Result<(), Galat> {
+    let hasil = jalankan(&["ports", "--json", "--lang", "en"])?;
+    assert_eq!(hasil.kode, Some(0), "ports harus terbaca: {:?}", hasil.err);
+    assert!(hasil.err.is_empty());
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.section/1")
+    );
+    assert_eq!(nilai.get("section").and_then(|v| v.as_str()), Some("ports"));
+    assert_eq!(nilai.get("status").and_then(|v| v.as_str()), Some("ok"));
+    let data = nilai.get("data").ok_or("data ports tidak ada")?;
+    for medan in [
+        "network_adapters",
+        "usb_devices",
+        "pci_devices",
+        "bluetooth",
+    ] {
+        assert!(data.get(medan).is_some(), "{medan} harus ada");
+    }
+
+    let adaptor = data
+        .pointer("/network_adapters/value")
+        .and_then(|v| v.as_array())
+        .ok_or("network_adapters harus berupa daftar")?;
+    assert!(!adaptor.is_empty(), "harus ada adaptor jaringan");
+    for satu in adaptor {
+        for medan in ["link_speed_mbps", "max_speed_mbps"] {
+            let v = satu.get(medan).ok_or("medan kecepatan tidak ada")?;
+            assert!(
+                v.get("value").is_some() || v.get("reason").is_some(),
+                "{medan} harus berisi nilai atau alasan"
+            );
+        }
+    }
+    assert!(
+        adaptor.iter().any(|a| a
+            .pointer("/max_speed_mbps/value")
+            .and_then(|v| v.as_u64())
+            .is_some_and(|m| m >= 100)),
+        "satu adaptor kabel harus punya kecepatan maksimum dari driver"
+    );
+    assert!(
+        adaptor
+            .iter()
+            .any(|a| a.pointer("/wireless/value").and_then(|v| v.as_bool()) == Some(true)),
+        "satu adaptor harus ditandai nirkabel"
+    );
+
+    let usb = data
+        .pointer("/usb_devices/value")
+        .and_then(|v| v.as_array())
+        .ok_or("usb_devices harus berupa daftar")?;
+    assert!(!usb.is_empty(), "harus ada perangkat USB");
+    assert!(
+        usb.iter().any(|u| u
+            .pointer("/speed_mbps/value")
+            .and_then(|v| v.as_u64())
+            .is_some()),
+        "satu perangkat USB harus punya kecepatan dari hub"
+    );
+    assert!(
+        usb.iter().any(|u| u.pointer("/vendor_id/value").is_some()),
+        "satu perangkat USB harus punya VID"
+    );
+
+    let pci = data
+        .pointer("/pci_devices/value")
+        .and_then(|v| v.as_array())
+        .ok_or("pci_devices harus berupa daftar")?;
+    assert!(!pci.is_empty(), "harus ada perangkat PCI");
+    assert!(
+        pci.iter()
+            .any(|p| p.pointer("/device_id/value").is_some() && p.pointer("/name/value").is_some()),
+        "satu perangkat PCI harus punya nama dan DID"
+    );
+    Ok(())
+}
+
+#[test]
+fn ports_manusia_mengikuti_bahasa() -> Result<(), Galat> {
+    let id = jalankan(&["--lang", "id", "ports"])?;
+    assert_eq!(id.kode, Some(0), "ports id: {:?}", id.err);
+    assert!(id.out.contains("Jaringan ("));
+    assert!(id.out.contains("Kecepatan saat ini:"));
+    assert!(id.out.contains("Kecepatan maksimum:"));
+    assert!(id.out.contains("USB ("));
+    assert!(id.out.contains("PCI ("));
+    let en = jalankan(&["--lang", "en", "ports"])?;
+    assert_eq!(en.kode, Some(0), "ports en: {:?}", en.err);
+    assert!(en.out.contains("Network ("));
+    assert!(en.out.contains("Current link speed:"));
+    assert!(en.out.contains("Maximum link speed:"));
+    assert!(en.out.contains("Bluetooth"));
     Ok(())
 }
 

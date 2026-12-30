@@ -13,6 +13,7 @@ use cadiag_model::{GpuAdapter, Os, Reason, Value};
 use crate::baterai::{MentahBaterai, sysfs};
 use crate::gpu::MentahEdid;
 use crate::nilai::{alasan, sumber};
+use crate::ports::{MentahJaringan, MentahPci, MentahUsb};
 
 /// Berkas tabel struktur SMBIOS di sysfs (tanpa kepala).
 pub const BERKAS_DMI: &str = "/sys/firmware/dmi/tables/DMI";
@@ -26,6 +27,8 @@ pub const SUMBER_MEMORI_TOTAL: &str = "/proc/meminfo MemTotal";
 pub const FOLDER_DRM: &str = "/sys/class/drm";
 /// Folder sysfs power supply (baterai dan adaptor listrik).
 pub const FOLDER_POWER_SUPPLY: &str = "/sys/class/power_supply";
+/// Akar sysfs untuk port dan perangkat.
+pub const AKAR_SYSFS: &str = "/sys";
 
 /// Tabel `RawSMBIOSData` yang disusun dari sysfs: kepala 8 bita buatan lalu
 /// tabel DMI apa adanya. Kepala diperlukan agar bentuknya sama dengan Windows.
@@ -281,6 +284,26 @@ pub fn monitor_edid() -> Result<Vec<MentahEdid>, Reason> {
 /// daftar kosong (PC tanpa baterai), bukan galat.
 pub fn baterai() -> Result<Vec<MentahBaterai>, Reason> {
     sysfs(Path::new(FOLDER_POWER_SUPPLY))
+}
+
+/// Adaptor jaringan Linux dari `/sys/class/net`.
+pub fn jaringan() -> Result<Vec<MentahJaringan>, Reason> {
+    Ok(crate::ports::sysfs(Path::new(AKAR_SYSFS)).jaringan)
+}
+
+/// Perangkat USB Linux dari `/sys/bus/usb/devices`.
+pub fn usb() -> Result<Vec<MentahUsb>, Reason> {
+    Ok(crate::ports::sysfs(Path::new(AKAR_SYSFS)).usb)
+}
+
+/// Perangkat PCI Linux dari `/sys/bus/pci/devices`.
+pub fn pci() -> Result<Vec<MentahPci>, Reason> {
+    Ok(crate::ports::sysfs(Path::new(AKAR_SYSFS)).pci)
+}
+
+/// Nama perangkat Bluetooth Linux dari `/sys/class/bluetooth`.
+pub fn bluetooth() -> Result<Vec<String>, Reason> {
+    Ok(crate::ports::sysfs(Path::new(AKAR_SYSFS)).bluetooth)
 }
 
 #[cfg(test)]

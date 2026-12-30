@@ -16,8 +16,8 @@ use crate::kode::KodeKeluar;
 ///
 /// Sejak CD-007 terpasang probe tahap 2: CPU, RAM, board/BIOS, dan sistem
 /// operasi. Sejak CD-008 ditambah GPU dan monitor. Sejak CD-009 ditambah
-/// baterai dan daya. Bagian lain belum punya pembaca dan dilaporkan begitu
-/// oleh doctor.
+/// baterai dan daya. Sejak CD-010 ditambah port dan perangkat. Bagian lain
+/// belum punya pembaca dan dilaporkan begitu oleh doctor.
 pub fn probe_terpasang() -> Vec<Arc<dyn Probe>> {
     cadiag_probe::probe_tahap2()
 }
