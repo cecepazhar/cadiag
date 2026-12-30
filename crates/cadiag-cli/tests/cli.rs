@@ -1,0 +1,344 @@
+//! Uji CLI lewat binary `cadiag` sungguhan: keluaran JSON, bahasa, dan kode
+//! keluar.
+
+use std::error::Error;
+use std::process::Command;
+
+type Galat = Box<dyn Error>;
+
+struct Hasil {
+    kode: Option<i32>,
+    out: String,
+    err: String,
+}
+
+fn jalankan(args: &[&str]) -> Result<Hasil, Galat> {
+    jalankan_dengan_env(args, &[])
+}
+
+/// Menjalankan binary dengan lingkungan bahasa yang bersih; `env` menambah
+/// variabel bila perlu.
+fn jalankan_dengan_env(args: &[&str], env: &[(&str, &str)]) -> Result<Hasil, Galat> {
+    let mut perintah = Command::new(env!("CARGO_BIN_EXE_cadiag"));
+    perintah
+        .args(args)
+        .env_remove("CADIAG_LANG")
+        .env_remove("LANG")
+        .env_remove("LC_ALL");
+    for (nama, nilai) in env {
+        perintah.env(nama, nilai);
+    }
+    let keluaran = perintah.output()?;
+    Ok(Hasil {
+        kode: keluaran.status.code(),
+        out: String::from_utf8_lossy(&keluaran.stdout).into_owned(),
+        err: String::from_utf8_lossy(&keluaran.stderr).into_owned(),
+    })
+}
+
+fn nilai_json(hasil: &Hasil) -> Result<serde_json::Value, Galat> {
+    Ok(serde_json::from_str(&hasil.out)?)
+}
+
+const BAGIAN: [&str; 11] = [
+    "cpu", "ram", "board", "gpu", "storage", "battery", "ports", "sensors", "software", "os",
+    "crash",
+];
+
+const PERINTAH_GRATIS_TAHAP_1: [&[&str]; 17] = [
+    &["summary"],
+    &["cpu"],
+    &["ram"],
+    &["gpu"],
+    &["storage"],
+    &["battery"],
+    &["ports"],
+    &["sensors"],
+    &["software"],
+    &["test", "cpu"],
+    &["test", "audio"],
+    &["inspect"],
+    &["license"],
+    &["agent", "enroll"],
+    &["agent", "status"],
+    &["agent", "run"],
+    &["tui"],
+];
+
+const PERINTAH_PRO: [&[&str]; 7] = [
+    &["report"],
+    &["history"],
+    &["crash"],
+    &["verify-hw"],
+    &["ai"],
+    &["test", "ram"],
+    &["test", "speed"],
+];
+
+#[test]
+fn bantuan_dan_versi_keluar_0() -> Result<(), Galat> {
+    let bantuan = jalankan(&["--help"])?;
+    assert_eq!(bantuan.kode, Some(0));
+    assert!(bantuan.out.contains("Usage"));
+    for perintah in [
+        "summary",
+        "test",
+        "inspect",
+        "report",
+        "verify-hw",
+        "agent",
+        "tui",
+        "doctor",
+    ] {
+        assert!(
+            bantuan.out.contains(perintah),
+            "bantuan tidak menyebut {perintah}"
+        );
+    }
+
+    let versi = jalankan(&["--version"])?;
+    assert_eq!(versi.kode, Some(0));
+    assert!(versi.out.contains(env!("CARGO_PKG_VERSION")));
+    Ok(())
+}
+
+#[test]
+fn bantuan_ikut_bahasa_pilihan() -> Result<(), Galat> {
+    let id = jalankan(&["--lang", "id", "--help"])?;
+    assert_eq!(id.kode, Some(0));
+    assert!(id.out.contains("Diagnosa hardware"));
+    assert!(id.out.contains("Keluaran JSON"));
+
+    let en = jalankan(&["--lang", "en", "--help"])?;
+    assert_eq!(en.kode, Some(0));
+    assert!(en.out.contains("Hardware diagnostics"));
+    assert!(en.out.contains("Machine-readable JSON"));
+    assert!(!en.out.contains("Keluaran JSON"));
+    Ok(())
+}
+
+#[test]
+fn doctor_manusia_keluar_0_dan_menyebut_sebelas_bagian() -> Result<(), Galat> {
+    let hasil = jalankan(&["--lang", "id", "doctor"])?;
+    assert_eq!(hasil.kode, Some(0));
+    assert!(hasil.err.is_empty());
+    assert!(hasil.out.contains("Hak administrator:"));
+    assert!(hasil.out.contains("Bahasa: Indonesia (id)"));
+    assert!(
+        hasil
+            .out
+            .contains("Terbaca 0 dari 11 bagian; 11 tidak tersedia.")
+    );
+    for bagian in BAGIAN {
+        assert!(hasil.out.contains(bagian), "doctor tidak menyebut {bagian}");
+    }
+    Ok(())
+}
+
+#[test]
+fn doctor_json_terurai_dan_lengkap() -> Result<(), Galat> {
+    let hasil = jalankan(&["--lang", "id", "doctor", "--json"])?;
+    assert_eq!(hasil.kode, Some(0));
+    assert!(hasil.err.is_empty());
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.doctor/1")
+    );
+    assert_eq!(
+        nilai.get("tool_version").and_then(|v| v.as_str()),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(nilai.get("language").and_then(|v| v.as_str()), Some("id"));
+    assert!(nilai.get("elevated").and_then(|v| v.as_bool()).is_some());
+
+    let ringkasan = nilai.get("summary");
+    assert_eq!(
+        ringkasan
+            .and_then(|v| v.get("readable"))
+            .and_then(|v| v.as_u64()),
+        Some(0)
+    );
+    assert_eq!(
+        ringkasan
+            .and_then(|v| v.get("unavailable"))
+            .and_then(|v| v.as_u64()),
+        Some(11)
+    );
+
+    let bagian = nilai
+        .get("sections")
+        .and_then(|v| v.as_array())
+        .ok_or("sections bukan array")?;
+    assert_eq!(bagian.len(), BAGIAN.len());
+    for (entri, nama) in bagian.iter().zip(BAGIAN) {
+        assert_eq!(entri.get("name").and_then(|v| v.as_str()), Some(nama));
+        assert_eq!(
+            entri.get("status").and_then(|v| v.as_str()),
+            Some("unavailable")
+        );
+        assert_eq!(
+            entri.get("reason").and_then(|v| v.as_str()),
+            Some("belum ada pembaca untuk bagian ini")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn doctor_json_bahasa_inggris() -> Result<(), Galat> {
+    let hasil = jalankan(&["doctor", "--json", "--lang=EN"])?;
+    assert_eq!(hasil.kode, Some(0));
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(nilai.get("language").and_then(|v| v.as_str()), Some("en"));
+    let pertama = nilai
+        .get("sections")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first());
+    assert_eq!(
+        pertama
+            .and_then(|v| v.get("reason"))
+            .and_then(|v| v.as_str()),
+        Some("no reader for this section yet")
+    );
+    Ok(())
+}
+
+#[test]
+fn perintah_pro_keluar_4_dan_menyebut_lisensi() -> Result<(), Galat> {
+    for perintah in PERINTAH_PRO {
+        let mut args = perintah.to_vec();
+        args.push("--json");
+        let hasil = jalankan(&args)?;
+        assert_eq!(hasil.kode, Some(4), "{perintah:?} harus keluar 4");
+        let nilai = nilai_json(&hasil)?;
+        assert_eq!(nilai.get("ok").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(nilai.get("exit_code").and_then(|v| v.as_u64()), Some(4));
+        let nama = perintah.join(" ");
+        assert_eq!(
+            nilai.get("command").and_then(|v| v.as_str()),
+            Some(nama.as_str())
+        );
+        assert_eq!(
+            nilai
+                .get("error")
+                .and_then(|v| v.get("code"))
+                .and_then(|v| v.as_str()),
+            Some("butuh_lisensi")
+        );
+
+        let mut manusia_args = perintah.to_vec();
+        manusia_args.extend(["--lang", "id"]);
+        let manusia = jalankan(&manusia_args)?;
+        assert_eq!(manusia.kode, Some(4));
+        assert!(manusia.out.is_empty());
+        assert!(manusia.err.contains("paket Pro"));
+    }
+    Ok(())
+}
+
+#[test]
+fn perintah_gratis_tahap_1_keluar_10_dan_json() -> Result<(), Galat> {
+    for perintah in PERINTAH_GRATIS_TAHAP_1 {
+        let mut args = perintah.to_vec();
+        args.push("--json");
+        let hasil = jalankan(&args)?;
+        assert_eq!(hasil.kode, Some(10), "{perintah:?} harus keluar 10");
+        let nilai = nilai_json(&hasil)?;
+        assert_eq!(nilai.get("exit_code").and_then(|v| v.as_u64()), Some(10));
+        let nama = perintah.join(" ");
+        assert_eq!(
+            nilai.get("command").and_then(|v| v.as_str()),
+            Some(nama.as_str())
+        );
+        assert_eq!(
+            nilai
+                .get("error")
+                .and_then(|v| v.get("code"))
+                .and_then(|v| v.as_str()),
+            Some("belum_tersedia")
+        );
+
+        let manusia = jalankan(perintah)?;
+        assert_eq!(manusia.kode, Some(10));
+        assert!(manusia.out.is_empty());
+        assert!(manusia.err.contains("not implemented"));
+    }
+    Ok(())
+}
+
+#[test]
+fn perintah_asing_dan_bendera_salah_keluar_10() -> Result<(), Galat> {
+    let asing = jalankan(&["tidak-ada"])?;
+    assert_eq!(asing.kode, Some(10));
+    assert!(asing.out.is_empty());
+    assert!(!asing.err.is_empty());
+
+    let bendera = jalankan(&["doctor", "--tidak-ada"])?;
+    assert_eq!(bendera.kode, Some(10));
+    assert!(!bendera.err.is_empty());
+
+    let bahasa_salah = jalankan(&["--lang", "fr", "doctor"])?;
+    assert_eq!(bahasa_salah.kode, Some(10));
+    assert!(!bahasa_salah.err.is_empty());
+
+    let tanpa_sub = jalankan(&["test"])?;
+    assert_eq!(tanpa_sub.kode, Some(10));
+
+    let agen_kosong = jalankan(&["agent"])?;
+    assert_eq!(agen_kosong.kode, Some(10));
+    Ok(())
+}
+
+#[test]
+fn perintah_asing_dengan_json_tetap_satu_dokumen_json() -> Result<(), Galat> {
+    let hasil = jalankan(&["--json", "tidak-ada"])?;
+    assert_eq!(hasil.kode, Some(10));
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.cli.error/1")
+    );
+    assert_eq!(
+        nilai
+            .get("error")
+            .and_then(|v| v.get("code"))
+            .and_then(|v| v.as_str()),
+        Some("argumen_tidak_valid")
+    );
+    assert!(!hasil.err.is_empty());
+    Ok(())
+}
+
+#[test]
+fn tanpa_argumen_keluar_10_dan_bantuan_di_stdout() -> Result<(), Galat> {
+    let hasil = jalankan(&[])?;
+    assert_eq!(hasil.kode, Some(10));
+    assert!(hasil.out.contains("Usage"));
+    assert!(hasil.err.contains("no command given"));
+    Ok(())
+}
+
+#[test]
+fn bahasa_lingkungan_dipakai_tanpa_bendera() -> Result<(), Galat> {
+    let hasil = jalankan_dengan_env(&[], &[("CADIAG_LANG", "id")])?;
+    assert_eq!(hasil.kode, Some(10));
+    assert!(hasil.err.contains("perintah belum disebut"));
+
+    let doctor = jalankan_dengan_env(&["doctor"], &[("LANG", "id_ID.UTF-8")])?;
+    assert_eq!(doctor.kode, Some(0));
+    assert!(doctor.out.contains("Hak administrator:"));
+    Ok(())
+}
+
+#[test]
+fn json_diterima_sebelum_dan_sesudah_perintah() -> Result<(), Galat> {
+    let depan = jalankan(&["--json", "doctor"])?;
+    let belakang = jalankan(&["doctor", "--json"])?;
+    assert_eq!(depan.kode, Some(0));
+    assert_eq!(belakang.kode, Some(0));
+    let a = nilai_json(&depan)?;
+    let b = nilai_json(&belakang)?;
+    assert_eq!(a, b);
+    Ok(())
+}

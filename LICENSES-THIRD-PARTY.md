@@ -10,14 +10,19 @@ Diperiksa otomatis oleh `node scripts/cek-lisensi.mjs` (lihat
 
 | Nama | Versi | Lisensi | Dipakai oleh |
 |---|---|---|---|
+| anstyle | 1.0.15 | MIT OR Apache-2.0 | clap_builder |
+| clap | 4.6.10 | MIT OR Apache-2.0 | cadiag-cli |
+| clap_builder | 4.6.10 | MIT OR Apache-2.0 | clap |
+| clap_lex | 1.1.2 | MIT OR Apache-2.0 | clap_builder |
 | itoa | 1.0.19 | MIT OR Apache-2.0 | serde_json (dev, cadiag-model) |
 | memchr | 2.8.4 | Unlicense OR MIT | serde_json (dev, cadiag-model) |
 | proc-macro2 | 1.0.113 | MIT OR Apache-2.0 | serde_derive |
 | quote | 1.0.47 | MIT OR Apache-2.0 | serde_derive |
-| serde | 1.0.230 | MIT OR Apache-2.0 | cadiag-model, cadiag-rules |
+| serde | 1.0.230 | MIT OR Apache-2.0 | cadiag-model, cadiag-rules, cadiag-cli |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 | serde, serde_json |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 | serde (fitur derive) |
-| serde_json | 1.0.157 | MIT OR Apache-2.0 | uji cadiag-model, cadiag-rules (dev) |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | cadiag-cli; uji cadiag-model, cadiag-rules (dev) |
+| strsim | 0.11.1 | MIT | clap (suggestions) |
 | syn | 3.0.12 | MIT OR Apache-2.0 | serde_derive |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | proc-macro2 |
 | zmij | 1.0.23 | MIT | serde_json |

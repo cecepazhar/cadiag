@@ -105,6 +105,41 @@ implementasinya didaftarkan dari crate lain. Kegagalan fitur dicatat di
 `hasil.fitur` tanpa menggagalkan snapshot. ID mesin dan waktu snapshot
 diberikan pemanggil lewat `Sampul`.
 
+## CLI
+
+`crates/cadiag-cli` menghasilkan binary `cadiag` dengan kerangka 25 perintah
+02-Arsitektur bagian 7 (`summary`, `cpu`, `ram`, `gpu`, `storage`, `battery`,
+`ports`, `sensors`, `software`, `test cpu|ram|audio|speed`, `inspect`, `report`,
+`history`, `crash`, `verify-hw`, `ai`, `license`, `agent enroll|status|run`,
+`tui`, `doctor`). Tahap 1 (CD-006) baru `doctor` yang berjalan.
+
+```sh
+cargo run -p cadiag-cli -- doctor
+cargo run -p cadiag-cli -- doctor --json
+cargo run -p cadiag-cli -- --lang en doctor
+```
+
+- **`doctor`** menjalankan probe yang terpasang lalu melaporkan tiap bagian
+  snapshot: terbaca, atau tidak tersedia beserta alasannya. Belum ada backend
+  pembaca (CD-007 ke atas), jadi sekarang semua bagian dilaporkan
+  "belum ada pembaca untuk bagian ini". Tanpa `--json` keluarannya tabel;
+  dengan `--json` skemanya `cadiag.doctor/1` (`sections` berisi `name`,
+  `status`, `reason`; `summary` berisi `readable`, `unavailable`).
+- **`--json`** berlaku untuk semua perintah dan boleh diletakkan sebelum atau
+  sesudah perintah. Galat dalam mode ini tetap satu dokumen JSON
+  (`cadiag.cli.error/1`) di stdout dengan `ok: false`, `command`, `exit_code`,
+  `error.code`, dan `error.message`.
+- **`--lang id|en`** memilih bahasa keluaran; tanpa bendera, urutannya
+  `CADIAG_LANG`, `LANG`, `LC_ALL`, lalu Inggris. Kunci JSON tidak berubah
+  bahasa; hanya `reason`, `message`, dan keluaran manusia.
+- **Kode keluar** (02-Arsitektur bagian 7): 0 sehat, 1 ada peringatan, 2 ada
+  masalah, 3 butuh hak lebih, 4 butuh lisensi, 10 kesalahan program.
+  `cadiag doctor` keluar 0, atau 3 bila ada bagian yang tidak terbaca karena
+  butuh hak administrator (`kode_dari_gagal`). Perintah paket Pro (`report`,
+  `history`, `crash`, `verify-hw`, `ai`, `test ram`, `test speed`) keluar 4
+  selama belum ada lisensi aktif; perintah Free lain keluar 10 karena belum
+  diimplementasikan. `?` (data utama kurang) dipetakan ke 1, bukan 0.
+
 ## Pemeriksaan
 
 ```sh
