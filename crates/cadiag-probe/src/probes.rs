@@ -1,15 +1,17 @@
-//! Probe tahap 2: CPU, RAM, board/BIOS, GPU/monitor, dan sistem operasi.
+//! Probe tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai, dan sistem
+//! operasi.
 //!
-//! Kelima probe ini mengisi bagian `cpu`, `ram`, `board`, `gpu`, dan `os`. Di
-//! Linux, probe RAM dan board butuh hak administrator karena tabel DMI di
-//! sysfs hanya bisa dibaca root; di Windows `GetSystemFirmwareTable` bisa
-//! dibaca tanpa hak administrator. Probe GPU tidak butuh hak administrator di
-//! kedua sistem.
+//! Keenam probe ini mengisi bagian `cpu`, `ram`, `board`, `gpu`, `battery`,
+//! dan `os`. Di Linux, probe RAM dan board butuh hak administrator karena
+//! tabel DMI di sysfs hanya bisa dibaca root; di Windows
+//! `GetSystemFirmwareTable` bisa dibaca tanpa hak administrator. Probe GPU dan
+//! baterai tidak butuh hak administrator di kedua sistem.
 
 use std::sync::Arc;
 
 use cadiag_model::Reason;
 
+use crate::baterai::baca_baterai;
 use crate::cpu::baca_cpu;
 use crate::gpu::baca_gpu;
 use crate::papan::baca_papan;
@@ -96,6 +98,23 @@ impl Probe for ProbeGpu {
     }
 }
 
+/// Probe bagian baterai dan daya (`IOCTL_BATTERY_*` atau sysfs `power_supply`).
+pub struct ProbeBaterai;
+
+impl Probe for ProbeBaterai {
+    fn bagian(&self) -> Bagian {
+        Bagian::Battery
+    }
+
+    fn nama(&self) -> &'static str {
+        "baterai-daya"
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Battery(baca_baterai()?))
+    }
+}
+
 /// Probe bagian sistem operasi.
 pub struct ProbeOs;
 
@@ -120,6 +139,7 @@ pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
         Arc::new(ProbeRam),
         Arc::new(ProbePapan),
         Arc::new(ProbeGpu),
+        Arc::new(ProbeBaterai),
         Arc::new(ProbeOs),
     ]
 }

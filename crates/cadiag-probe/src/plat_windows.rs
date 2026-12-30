@@ -12,6 +12,7 @@ use std::ptr;
 
 use cadiag_model::{GpuAdapter, Os, Reason, Value};
 
+use crate::baterai::{MentahBaterai, laju_dari_status};
 use crate::gpu::MentahEdid;
 use crate::nilai::{alasan, sumber};
 
@@ -37,6 +38,26 @@ pub const SUMBER_MEMORI_TOTAL: &str = "GlobalMemoryStatusEx.ullTotalPhys";
 unsafe extern "system" {
     fn GetSystemFirmwareTable(sig: u32, id: u32, buf: *mut c_void, ukuran: u32) -> u32;
     fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
+    fn CreateFileW(
+        nama: *const u16,
+        akses: u32,
+        bagi: u32,
+        keamanan: *mut c_void,
+        buat: u32,
+        atribut: u32,
+        templat: *mut c_void,
+    ) -> *mut c_void;
+    fn DeviceIoControl(
+        h: *mut c_void,
+        kode: u32,
+        masuk: *mut c_void,
+        ukuran_masuk: u32,
+        keluar: *mut c_void,
+        ukuran_keluar: u32,
+        kembali: *mut u32,
+        tumpang: *mut c_void,
+    ) -> i32;
+    fn CloseHandle(h: *mut c_void) -> i32;
 }
 
 #[link(name = "ntdll")]
@@ -514,6 +535,30 @@ unsafe extern "system" {
         required_size: *mut u32,
     ) -> i32;
     fn SetupDiDestroyDeviceInfoList(dev_info_set: *mut c_void) -> i32;
+    fn SetupDiEnumDeviceInterfaces(
+        dev_info_set: *mut c_void,
+        dev_info_data: *mut c_void,
+        interface_class: *const Guid,
+        member_index: u32,
+        device_interface_data: *mut SpDeviceInterfaceData,
+    ) -> i32;
+    fn SetupDiGetDeviceInterfaceDetailW(
+        dev_info_set: *mut c_void,
+        device_interface_data: *mut SpDeviceInterfaceData,
+        detail_data: *mut c_void,
+        detail_data_size: u32,
+        required_size: *mut u32,
+        dev_info_data: *mut c_void,
+    ) -> i32;
+}
+
+/// `SP_DEVICE_INTERFACE_DATA` (setupapi.h).
+#[repr(C)]
+struct SpDeviceInterfaceData {
+    cb_size: u32,
+    interface_class_guid: Guid,
+    flags: u32,
+    reserved: usize,
 }
 
 /// Penunjuk fungsi ke-`indeks` dari tabel virtual objek COM.
@@ -750,9 +795,490 @@ pub fn monitor_edid() -> Result<Vec<MentahEdid>, Reason> {
     Ok(hasil)
 }
 
+// ---------------------------------------------------------------------------
+// Baterai: IOCTL_BATTERY_QUERY_TAG / _INFORMATION / _STATUS (baca saja)
+// ---------------------------------------------------------------------------
+
+/// `GUID_DEVCLASS_BATTERY` (BatClass.h): kelas perangkat baterai.
+const GUID_KELAS_BATERAI: Guid = Guid {
+    data1: 0x7263_1e54,
+    data2: 0x78a4,
+    data3: 0x11d0,
+    data4: [0xbc, 0xf7, 0x00, 0xaa, 0x00, 0xb7, 0xb3, 0x2a],
+};
+
+/// `CTL_CODE(FILE_DEVICE_BATTERY=0x29, 0x10, METHOD_BUFFERED, FILE_READ_ACCESS)`.
+const IOCTL_BATTERY_QUERY_TAG: u32 = 0x0029_4040;
+/// `CTL_CODE(FILE_DEVICE_BATTERY, 0x11, METHOD_BUFFERED, FILE_READ_ACCESS)`.
+const IOCTL_BATTERY_QUERY_INFORMATION: u32 = 0x0029_4044;
+/// `CTL_CODE(FILE_DEVICE_BATTERY, 0x12, METHOD_BUFFERED, FILE_READ_ACCESS)`.
+const IOCTL_BATTERY_QUERY_STATUS: u32 = 0x0029_4048;
+/// `BatteryInformation` (informasi kapasitas dan siklus).
+const TINGKAT_INFORMASI: u32 = 0;
+/// `BatteryDeviceName` (nama perangkat, UTF-16).
+const TINGKAT_NAMA: u32 = 4;
+/// `BATTERY_CAPACITY_RELATIVE`: kapasitas dan laju dalam satuan relatif.
+const KAPASITAS_RELATIF: u32 = 0x4000_0000;
+/// `DIGCF_PRESENT | DIGCF_DEVICEINTERFACE`.
+const DIGCF_BATERAI: u32 = 0x02 | 0x10;
+/// `GENERIC_READ`: handle hanya dibuka untuk membaca.
+const AKSES_BACA: u32 = 0x8000_0000;
+/// `FILE_SHARE_READ | FILE_SHARE_WRITE`.
+const BAGI_BACA_TULIS: u32 = 0x0000_0007;
+/// `OPEN_EXISTING`.
+const BUKA_YANG_ADA: u32 = 3;
+
+/// Isi `BATTERY_INFORMATION` yang dipakai bagian baterai.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InfoBaterai {
+    capabilities: u32,
+    design: u32,
+    full: u32,
+    cycles: u32,
+}
+
+/// Isi `BATTERY_STATUS` apa adanya.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StatusBaterai {
+    power_state: u32,
+    capacity: u32,
+    voltage: u32,
+    rate: i32,
+}
+
+/// Angka little-endian 32 bit dari bita ke-`posisi`.
+fn baca_u32_le(bit: &[u8], posisi: usize) -> Option<u32> {
+    let potong = bit.get(posisi..posisi.checked_add(4)?)?;
+    let mut kotak = [0u8; 4];
+    kotak.copy_from_slice(potong);
+    Some(u32::from_le_bytes(kotak))
+}
+
+/// Angka bertanda little-endian 32 bit dari bita ke-`posisi`.
+fn baca_i32_le(bit: &[u8], posisi: usize) -> Option<i32> {
+    let potong = bit.get(posisi..posisi.checked_add(4)?)?;
+    let mut kotak = [0u8; 4];
+    kotak.copy_from_slice(potong);
+    Some(i32::from_le_bytes(kotak))
+}
+
+/// Menulis angka little-endian 32 bit pada bita ke-`posisi`.
+fn tulis_u32_le(buf: &mut [u8], posisi: usize, nilai: u32) {
+    if let Some(bagian) = buf.get_mut(posisi..posisi.saturating_add(4)) {
+        bagian.copy_from_slice(&nilai.to_le_bytes());
+    }
+}
+
+/// Menafsirkan `BATTERY_INFORMATION` (36 bita). Terpotong atau kurang: `None`.
+///
+/// Tata letak (Poclass.h): Capabilities 0, Technology 4, Reserved 5..8,
+/// Chemistry 8, DesignedCapacity 12, FullChargedCapacity 16, DefaultAlert1 20,
+/// DefaultAlert2 24, CriticalBias 28, CycleCount 32.
+fn informasi_dari_bit(bit: &[u8]) -> Option<InfoBaterai> {
+    if bit.len() < 36 {
+        return None;
+    }
+    Some(InfoBaterai {
+        capabilities: baca_u32_le(bit, 0)?,
+        design: baca_u32_le(bit, 12)?,
+        full: baca_u32_le(bit, 16)?,
+        cycles: baca_u32_le(bit, 32)?,
+    })
+}
+
+/// Menafsirkan `BATTERY_STATUS` (16 bita). Terpotong: `None`.
+fn status_dari_bit(bit: &[u8]) -> Option<StatusBaterai> {
+    if bit.len() < 16 {
+        return None;
+    }
+    Some(StatusBaterai {
+        power_state: baca_u32_le(bit, 0)?,
+        capacity: baca_u32_le(bit, 4)?,
+        voltage: baca_u32_le(bit, 8)?,
+        rate: baca_i32_le(bit, 12)?,
+    })
+}
+
+/// Teks UTF-16 berakhiran nol dari bita ke-`mulai`.
+fn utf16_dari_bit(bit: &[u8], mulai: usize) -> String {
+    let (pasangan, _) = bit.get(mulai..).unwrap_or(&[]).as_chunks::<2>();
+    let mut kata: Vec<u16> = Vec::with_capacity(pasangan.len());
+    for dua in pasangan {
+        let k = u16::from_le_bytes(*dua);
+        if k == 0 {
+            break;
+        }
+        kata.push(k);
+    }
+    String::from_utf16_lossy(&kata)
+}
+
+/// `DevicePath` semua antarmuka baterai yang hadir (SetupAPI).
+///
+/// Jalur dipakai hanya untuk membuka perangkat dan tidak masuk ke data atau
+/// alasan.
+fn jalur_baterai() -> Result<Vec<String>, Reason> {
+    // SAFETY: GUID tetap; enumerator dan induk jendela nol sah untuk enumerasi
+    // global. Hasilnya HDEVINFO yang dimusnahkan di akhir fungsi.
+    let set = unsafe {
+        SetupDiGetClassDevsW(
+            &GUID_KELAS_BATERAI,
+            ptr::null(),
+            ptr::null_mut(),
+            DIGCF_BATERAI,
+        )
+    };
+    if set.is_null() || set as isize == -1 {
+        return Err(alasan(format!(
+            "SetupDiGetClassDevsW (kelas Battery) gagal: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    let mut hasil = Vec::new();
+    for indeks in 0..64u32 {
+        let mut did = SpDeviceInterfaceData {
+            cb_size: u32::try_from(std::mem::size_of::<SpDeviceInterfaceData>()).unwrap_or(0),
+            interface_class_guid: Guid::kosong(),
+            flags: 0,
+            reserved: 0,
+        };
+        // SAFETY: `set` sah; `did` milik kita dengan `cb_size` benar. Enumerasi
+        // berhenti saat tidak ada lagi antarmuka (ERROR_NO_MORE_ITEMS).
+        let ok = unsafe {
+            SetupDiEnumDeviceInterfaces(set, ptr::null_mut(), &GUID_KELAS_BATERAI, indeks, &mut did)
+        };
+        if ok == 0 {
+            break;
+        }
+        let mut perlu: u32 = 0;
+        // SAFETY: panggilan dengan penunjuk data nol hanya menanyakan ukuran.
+        unsafe {
+            SetupDiGetDeviceInterfaceDetailW(
+                set,
+                &mut did,
+                ptr::null_mut(),
+                0,
+                &mut perlu,
+                ptr::null_mut(),
+            );
+        }
+        if perlu == 0 || perlu > 8192 {
+            continue;
+        }
+        let mut buf = vec![0u8; perlu as usize];
+        // `SP_DEVICE_INTERFACE_DETAIL_DATA_W::cbSize` = 8 bita di 64-bit, 6 di
+        // 32-bit (struct dengan padding yang sama dengan versi C).
+        let kepala: u32 = if cfg!(target_pointer_width = "64") {
+            8
+        } else {
+            6
+        };
+        tulis_u32_le(&mut buf, 0, kepala);
+        // SAFETY: buffer sepanjang `perlu` bita; API menulis `DevicePath` UTF-16
+        // tepat setelah `cbSize`.
+        let ok = unsafe {
+            SetupDiGetDeviceInterfaceDetailW(
+                set,
+                &mut did,
+                buf.as_mut_ptr().cast(),
+                perlu,
+                &mut perlu,
+                ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            continue;
+        }
+        let jalur = utf16_dari_bit(&buf, 4);
+        if !jalur.is_empty() {
+            hasil.push(jalur);
+        }
+    }
+    // SAFETY: `set` dibuat di atas dan belum dimusnahkan.
+    unsafe {
+        SetupDiDestroyDeviceInfoList(set);
+    }
+    Ok(hasil)
+}
+
+/// Permintaan `IOCTL_BATTERY_QUERY_INFORMATION`; jumlah bita yang dikembalikan.
+///
+/// `keluar` harus cukup untuk tingkat informasi yang diminta.
+fn kueri_informasi(h: *mut c_void, tag: u32, tingkat: u32, keluar: &mut [u8]) -> Option<u32> {
+    let mut masuk = [0u8; 12];
+    tulis_u32_le(&mut masuk, 0, tag);
+    tulis_u32_le(&mut masuk, 4, tingkat);
+    let mut kembali: u32 = 0;
+    let ukuran = u32::try_from(keluar.len()).unwrap_or(0);
+    // SAFETY: `masuk` 12 bita (BATTERY_QUERY_INFORMATION: tag, tingkat, AtRate
+    // nol) dan `keluar` milik kita sepanjang `ukuran`. IOCTL ini hanya membaca.
+    let ok = unsafe {
+        DeviceIoControl(
+            h,
+            IOCTL_BATTERY_QUERY_INFORMATION,
+            masuk.as_mut_ptr().cast(),
+            12,
+            keluar.as_mut_ptr().cast(),
+            ukuran,
+            &mut kembali,
+            ptr::null_mut(),
+        )
+    };
+    (ok != 0 && kembali > 0).then_some(kembali)
+}
+
+/// Satu baterai dari handle yang sudah dibuka.
+///
+/// Semua kueri hanya membaca. Alasan yang disimpan tidak memuat jalur
+/// perangkat, hanya pesan Windows.
+fn baterai_dari_handle(h: *mut c_void) -> MentahBaterai {
+    let mut tunggu: u32 = 0;
+    let mut tag: u32 = 0;
+    let mut kembali: u32 = 0;
+    // SAFETY: masukan 4 bita (waktu tunggu 0 ms), keluaran 4 bita (tag); dua
+    // buffer milik kita. IOCTL ini hanya membaca tag.
+    let ok = unsafe {
+        DeviceIoControl(
+            h,
+            IOCTL_BATTERY_QUERY_TAG,
+            (&mut tunggu as *mut u32).cast(),
+            4,
+            (&mut tag as *mut u32).cast(),
+            4,
+            &mut kembali,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 || kembali < 4 || tag == 0 {
+        return MentahBaterai {
+            alasan_info: Some(format!(
+                "IOCTL_BATTERY_QUERY_TAG gagal: {}",
+                std::io::Error::last_os_error()
+            )),
+            ..MentahBaterai::default()
+        };
+    }
+
+    let mut m = MentahBaterai::default();
+
+    // Nama perangkat baterai (BatteryDeviceName).
+    let mut buf_nama = vec![0u8; 256];
+    if let Some(n) = kueri_informasi(h, tag, TINGKAT_NAMA, &mut buf_nama) {
+        let potong = buf_nama.get(..n as usize).unwrap_or(&buf_nama);
+        let nama = utf16_dari_bit(potong, 0).trim().to_string();
+        if !nama.is_empty() {
+            m.nama = Some(nama);
+        }
+    }
+
+    // Kapasitas desain, kapasitas penuh, dan siklus (BATTERY_INFORMATION).
+    let mut buf_info = vec![0u8; 64];
+    match kueri_informasi(h, tag, TINGKAT_INFORMASI, &mut buf_info) {
+        Some(n) => {
+            let potong = buf_info.get(..n as usize).unwrap_or(&buf_info);
+            match informasi_dari_bit(potong) {
+                Some(info) => {
+                    m.kapasitas_relatif = info.capabilities & KAPASITAS_RELATIF != 0;
+                    m.design = (info.design > 0).then_some(u64::from(info.design));
+                    m.full = (info.full > 0).then_some(u64::from(info.full));
+                    m.cycles = (info.cycles > 0).then_some(info.cycles);
+                }
+                None => {
+                    m.alasan_info = Some(format!(
+                        "BATTERY_INFORMATION terlalu pendek atau rusak ({n} bita)"
+                    ));
+                }
+            }
+        }
+        None => {
+            m.alasan_info = Some(format!(
+                "IOCTL_BATTERY_QUERY_INFORMATION gagal: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+    }
+
+    // Laju daya (BATTERY_STATUS).
+    let mut masuk_status = [0u8; 20];
+    tulis_u32_le(&mut masuk_status, 0, tag);
+    let mut buf_status = vec![0u8; 32];
+    let mut kembali_status: u32 = 0;
+    // SAFETY: masukan 20 bita (BATTERY_WAIT_STATUS dengan waktu tunggu 0),
+    // keluaran 32 bita. IOCTL ini hanya membaca status.
+    let ok = unsafe {
+        DeviceIoControl(
+            h,
+            IOCTL_BATTERY_QUERY_STATUS,
+            masuk_status.as_mut_ptr().cast(),
+            20,
+            buf_status.as_mut_ptr().cast(),
+            32,
+            &mut kembali_status,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        m.alasan_laju = Some(format!(
+            "IOCTL_BATTERY_QUERY_STATUS gagal: {}",
+            std::io::Error::last_os_error()
+        ));
+    } else {
+        let potong = buf_status
+            .get(..kembali_status as usize)
+            .unwrap_or(&buf_status);
+        match status_dari_bit(potong) {
+            Some(s) => match laju_dari_status(s.power_state, s.capacity, s.voltage, s.rate) {
+                Ok(rate) => m.power_rate_mw = Some(rate),
+                Err(sebab) => m.alasan_laju = Some(sebab.to_string()),
+            },
+            None => {
+                m.alasan_laju = Some(if kembali_status == 0 {
+                    "IOCTL_BATTERY_QUERY_STATUS berhasil tetapi tidak mengembalikan data status (0 bita)"
+                        .to_string()
+                } else {
+                    format!("BATTERY_STATUS terlalu pendek ({kembali_status} bita dikembalikan)")
+                });
+            }
+        }
+    }
+    m
+}
+
+/// Semua baterai yang hadir, dibaca lewat `IOCTL_BATTERY_QUERY_*`.
+///
+/// Handle dibuka dengan `GENERIC_READ` saja. Daftar kosong berarti PC tidak
+/// punya baterai (bukan galat). Galat hanya bila kelas perangkat baterai tidak
+/// bisa dienumerasi.
+pub fn baterai() -> Result<Vec<MentahBaterai>, Reason> {
+    let jalur = jalur_baterai()?;
+    let mut hasil = Vec::new();
+    for satu in jalur {
+        let nama_lebar = lebar(&satu);
+        // SAFETY: `nama_lebar` berakhiran nol dan hidup selama panggilan; hak
+        // akses hanya `GENERIC_READ`. Handle ditutup di bawah.
+        let h = unsafe {
+            CreateFileW(
+                nama_lebar.as_ptr(),
+                AKSES_BACA,
+                BAGI_BACA_TULIS,
+                ptr::null_mut(),
+                BUKA_YANG_ADA,
+                0,
+                ptr::null_mut(),
+            )
+        };
+        if h.is_null() || h as isize == -1 {
+            hasil.push(MentahBaterai {
+                alasan_info: Some(format!(
+                    "perangkat baterai tidak bisa dibuka untuk dibaca: {}",
+                    std::io::Error::last_os_error()
+                )),
+                ..MentahBaterai::default()
+            });
+            continue;
+        }
+        let m = baterai_dari_handle(h);
+        // SAFETY: `h` adalah handle sah dari CreateFileW dan belum ditutup.
+        unsafe {
+            CloseHandle(h);
+        }
+        hasil.push(m);
+    }
+    Ok(hasil)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `BATTERY_INFORMATION` PC uji (36 bita): Capabilities 0x80000000
+    /// (`BATTERY_SYSTEM_BATTERY`), desain 54060 mWh, penuh 38370 mWh, siklus 719.
+    const FIXTURE_INFORMASI: [u8; 36] = [
+        0x00, 0x00, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00, 0x4c, 0x69, 0x50, 0x00, 0x2c, 0xd3, 0x00,
+        0x00, 0xe2, 0x95, 0x00, 0x00, 0xc8, 0x00, 0x00, 0x00, 0x7e, 0x07, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0xcf, 0x02, 0x00, 0x00,
+    ];
+
+    #[test]
+    fn informasi_baterai_dibaca_dari_fixture() {
+        let info =
+            informasi_dari_bit(&FIXTURE_INFORMASI).unwrap_or_else(|| panic!("harus terurai"));
+        assert_eq!(info.capabilities, 0x8000_0000);
+        assert_eq!(info.design, 54_060);
+        assert_eq!(info.full, 38_370);
+        assert_eq!(info.cycles, 719);
+        assert_eq!(info.capabilities & KAPASITAS_RELATIF, 0);
+    }
+
+    #[test]
+    fn informasi_baterai_terpotong_menjadi_none() {
+        assert!(informasi_dari_bit(FIXTURE_INFORMASI.get(..35).unwrap_or_default()).is_none());
+        assert!(informasi_dari_bit(FIXTURE_INFORMASI.get(..12).unwrap_or_default()).is_none());
+        assert!(informasi_dari_bit(&[]).is_none());
+    }
+
+    #[test]
+    fn status_baterai_dibaca_dan_terpotong_menjadi_none() {
+        // PowerState 1 (di AC), kapasitas 35700, tegangan 16855, laju 0.
+        let bit = [
+            0x01, 0x00, 0x00, 0x00, 0x74, 0x8b, 0x00, 0x00, 0xd7, 0x41, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00,
+        ];
+        let s = status_dari_bit(&bit).unwrap_or_else(|| panic!("harus terurai"));
+        assert_eq!(s.power_state, 1);
+        assert_eq!(s.capacity, 35_700);
+        assert_eq!(s.voltage, 16_855);
+        assert_eq!(
+            laju_dari_status(s.power_state, s.capacity, s.voltage, s.rate),
+            Ok(0)
+        );
+        // Laju negatif: bita 0x18 0xfc 0xff 0xff = -1000.
+        let negatif = [
+            0u8, 0, 0, 2, 0x10, 0x27, 0, 0, 0x98, 0x3a, 0, 0, 0x18, 0xfc, 0xff, 0xff,
+        ];
+        let s = status_dari_bit(&negatif).unwrap_or_else(|| panic!("harus terurai"));
+        assert_eq!(s.rate, -1_000);
+        assert_eq!(
+            laju_dari_status(s.power_state, s.capacity, s.voltage, s.rate),
+            Ok(-1_000)
+        );
+        assert!(status_dari_bit(bit.get(..15).unwrap_or_default()).is_none());
+    }
+
+    #[test]
+    fn utf16_baterai_dibaca_sampai_nol() {
+        let mut bit = vec![0u8; 16];
+        let kata: [u16; 3] = [0x0030, 0x0031, 0x0000];
+        for (i, k) in kata.iter().enumerate() {
+            if let Some(bagian) = bit.get_mut(i * 2..i * 2 + 2) {
+                bagian.copy_from_slice(&k.to_le_bytes());
+            }
+        }
+        assert_eq!(utf16_dari_bit(&bit, 0), "01");
+    }
+
+    #[test]
+    fn baterai_terbaca_di_windows() {
+        let daftar = baterai().unwrap_or_else(|e| panic!("baterai harus terbaca: {e}"));
+        let Some(b) = daftar.first() else {
+            panic!("PC uji punya baterai");
+        };
+        assert!(
+            b.nama.as_deref().is_some_and(|n| !n.is_empty()),
+            "nama baterai: {:?}",
+            b.nama
+        );
+        assert!(
+            b.design.is_some_and(|d| d > 0),
+            "kapasitas desain: {:?}",
+            b.design
+        );
+        assert!(
+            b.full.is_some_and(|f| f > 0),
+            "kapasitas penuh: {:?}",
+            b.full
+        );
+    }
 
     #[test]
     fn nama_windows_11_disearahkan_dari_product_name() {

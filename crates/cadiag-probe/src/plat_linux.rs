@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use cadiag_model::{GpuAdapter, Os, Reason, Value};
 
+use crate::baterai::{MentahBaterai, sysfs};
 use crate::gpu::MentahEdid;
 use crate::nilai::{alasan, sumber};
 
@@ -23,6 +24,8 @@ pub const BERKAS_MEMINFO: &str = "/proc/meminfo";
 pub const SUMBER_MEMORI_TOTAL: &str = "/proc/meminfo MemTotal";
 /// Folder sysfs DRM.
 pub const FOLDER_DRM: &str = "/sys/class/drm";
+/// Folder sysfs power supply (baterai dan adaptor listrik).
+pub const FOLDER_POWER_SUPPLY: &str = "/sys/class/power_supply";
 
 /// Tabel `RawSMBIOSData` yang disusun dari sysfs: kepala 8 bita buatan lalu
 /// tabel DMI apa adanya. Kepala diperlukan agar bentuknya sama dengan Windows.
@@ -270,6 +273,14 @@ pub fn monitor_edid() -> Result<Vec<MentahEdid>, Reason> {
         }
     }
     Ok(hasil)
+}
+
+/// Semua baterai dari `/sys/class/power_supply` (`type` = `Battery`).
+///
+/// Folder yang tidak terbaca menjadi galat; folder tanpa entri baterai menjadi
+/// daftar kosong (PC tanpa baterai), bukan galat.
+pub fn baterai() -> Result<Vec<MentahBaterai>, Reason> {
+    sysfs(Path::new(FOLDER_POWER_SUPPLY))
 }
 
 #[cfg(test)]

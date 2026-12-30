@@ -13,6 +13,9 @@
 //! Tahap 2 (CD-008): parser EDID ([`edid`], blok dasar dan ekstensi CEA-861)
 //! dan probe GPU/monitor ([`gpu`]).
 //!
+//! Tahap 2 (CD-009): bagian baterai dan daya ([`baterai`], `IOCTL_BATTERY_*`
+//! dan `/sys/class/power_supply`).
+//!
 //! Aturan yang dijaga crate ini:
 //!
 //! - Batas waktu baku tiap bagian [`BATAS_BAKU`] = 5 detik.
@@ -24,6 +27,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod baterai;
 pub mod cpu;
 pub mod cpuid;
 pub mod edid;
@@ -60,4 +64,4 @@ mod tabel;
 pub use hak::adalah_admin;
 pub use jalankan::{BATAS_BAKU, Gagal, HasilProbe, SebabGagal, jalankan_semua};
 pub use probe::{Bagian, DataBagian, Konteks, Probe};
-pub use probes::{ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbeRam, probe_tahap2};
+pub use probes::{ProbeBaterai, ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbeRam, probe_tahap2};

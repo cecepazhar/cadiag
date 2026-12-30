@@ -89,6 +89,39 @@ fn engine_mengisi_bagian_cpu_ram_board_os() -> Result<(), Galat> {
 
 #[cfg(windows)]
 #[test]
+fn engine_mengisi_bagian_baterai_tanpa_hak_admin() -> Result<(), Galat> {
+    use cadiag_probe::ProbeBaterai;
+
+    let hasil = Engine::baru()
+        .dengan_admin(false)
+        .dengan_probe(ProbeBaterai)
+        .jalankan(&sampul()?)?;
+
+    let baterai = hasil
+        .snapshot
+        .sections
+        .battery
+        .as_ref()
+        .ok_or("bagian battery tidak ada")?;
+    assert!(
+        baterai.is_ready(),
+        "battery harus terbaca tanpa hak administrator"
+    );
+    let data = baterai.data().ok_or("data battery tidak ada")?;
+    let nama = data.name.value().cloned().unwrap_or_default();
+    assert!(!nama.is_empty(), "nama baterai harus terbaca");
+    assert!(
+        data.design_mwh.value().is_some() && data.full_mwh.value().is_some(),
+        "kapasitas desain dan penuh harus terbaca"
+    );
+    // PC uji punya baterai berkapasitas: keausan terhitung dari kedua kapasitas.
+    let aus = data.wear_percent.value().copied().unwrap_or(f64::NAN);
+    assert!(aus.is_finite(), "keausan harus terhitung: {aus}");
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
 fn engine_mengisi_bagian_gpu_tanpa_hak_admin() -> Result<(), Galat> {
     use cadiag_probe::ProbeGpu;
 

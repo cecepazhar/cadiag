@@ -7,7 +7,7 @@
 use std::fmt;
 
 use cadiag_model::{
-    Board, Cpu, Gpu, GpuAdapter, MemorySlot, Monitor, Os, Quality, Ram, Section, Value,
+    Battery, Board, Cpu, Gpu, GpuAdapter, MemorySlot, Monitor, Os, Quality, Ram, Section, Value,
 };
 use cadiag_rules::{Bahasa, Teks};
 
@@ -415,6 +415,48 @@ fn bagian_atau_alasan<T>(
     match bagian {
         Section::Ready { data } => isi(data),
         Section::Unavailable { reason } => tidak_tersedia(reason.as_str(), bahasa),
+    }
+}
+
+/// Keluaran manusia untuk `cadiag battery`: kapasitas, keausan, siklus, laju daya.
+pub fn baterai_manusia(baterai: &Battery, versi: &str, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("CADiag {versi} - battery\n"));
+    for (label, isi) in [
+        (l(bahasa, "Nama", "Name"), nilai(&baterai.name, bahasa)),
+        (
+            l(bahasa, "Kapasitas desain", "Design capacity"),
+            nilai_satuan(&baterai.design_mwh, " mWh", bahasa),
+        ),
+        (
+            l(bahasa, "Kapasitas penuh", "Full charge capacity"),
+            nilai_satuan(&baterai.full_mwh, " mWh", bahasa),
+        ),
+        (
+            l(bahasa, "Keausan", "Wear"),
+            nilai_persen(&baterai.wear_percent, bahasa),
+        ),
+        (
+            l(bahasa, "Siklus", "Cycle count"),
+            nilai(&baterai.cycles, bahasa),
+        ),
+        (
+            l(bahasa, "Laju daya", "Power rate"),
+            nilai_satuan(&baterai.power_rate_mw, " mW", bahasa),
+        ),
+    ] {
+        t.push_str(&format!("{label}: {isi}\n"));
+    }
+    t
+}
+
+/// Nilai persen dengan satu desimal dan mutunya, atau alasan bila kosong.
+fn nilai_persen(v: &Value<f64>, bahasa: Bahasa) -> String {
+    match v {
+        Value::Present { value, quality, .. } => {
+            format!("{value:.1}% ({})", mutu(*quality, bahasa))
+        }
+        Value::Absent { reason } => tidak_tersedia(reason.as_str(), bahasa),
     }
 }
 

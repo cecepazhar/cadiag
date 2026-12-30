@@ -1,4 +1,5 @@
-//! Perintah data `cpu`, `ram`, dan `summary` (FR-01, FR-02, FR-03).
+//! Perintah data `cpu`, `ram`, `gpu`, `battery`, dan `summary`
+//! (FR-01, FR-02, FR-03, FR-04, FR-05).
 //!
 //! Setiap perintah menjalankan probe bagiannya lewat penjalan yang sama dengan
 //! `doctor` (batas waktu 5 detik per bagian, isolasi panic, pemeriksaan hak
@@ -13,10 +14,10 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use cadiag_model::{Board, Cpu, Gpu, Os, Ram, Reason, Section};
+use cadiag_model::{Battery, Board, Cpu, Gpu, Os, Ram, Reason, Section};
 use cadiag_probe::{
-    BATAS_BAKU, Bagian, DataBagian, HasilProbe, Konteks, Probe, ProbeCpu, ProbeGpu, ProbeOs,
-    ProbePapan, ProbeRam, SebabGagal, adalah_admin, jalankan_semua,
+    BATAS_BAKU, Bagian, DataBagian, HasilProbe, Konteks, Probe, ProbeBaterai, ProbeCpu, ProbeGpu,
+    ProbeOs, ProbePapan, ProbeRam, SebabGagal, adalah_admin, jalankan_semua,
 };
 use cadiag_rules::Bahasa;
 
@@ -84,6 +85,13 @@ fn ke_os(hasil: &[HasilProbe]) -> Section<Os> {
 fn ke_gpu(hasil: &[HasilProbe]) -> Section<Gpu> {
     ekstrak(hasil, Bagian::Gpu, |d| match d {
         DataBagian::Gpu(g) => Some(g),
+        _ => None,
+    })
+}
+
+fn ke_baterai(hasil: &[HasilProbe]) -> Section<Battery> {
+    ekstrak(hasil, Bagian::Battery, |d| match d {
+        DataBagian::Battery(b) => Some(b),
         _ => None,
     })
 }
@@ -211,6 +219,28 @@ pub fn jalankan_gpu(
         ))
     };
     keluarkan(kode_hasil(&hasil, &[Bagian::Gpu]), teks, out, err)
+}
+
+/// Menjalankan `cadiag battery`.
+pub fn jalankan_baterai(
+    bahasa: Bahasa,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    let hasil = jalankan_probe(vec![Arc::new(ProbeBaterai)]);
+    let bagian = ke_baterai(&hasil);
+    let teks = if json {
+        keluaran::bagian_json("battery", &bagian, VERSI, bahasa)
+    } else {
+        Ok(manusia_bagian(
+            &bagian,
+            "battery",
+            tampilan::baterai_manusia,
+            bahasa,
+        ))
+    };
+    keluarkan(kode_hasil(&hasil, &[Bagian::Battery]), teks, out, err)
 }
 
 /// Menjalankan `cadiag summary`: CPU, RAM, board/BIOS, GPU, dan OS.

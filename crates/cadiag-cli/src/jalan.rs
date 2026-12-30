@@ -62,6 +62,7 @@ where
         Perintah::Cpu => bagian::jalankan_cpu(bahasa, json, out, err),
         Perintah::Ram => bagian::jalankan_ram(bahasa, json, out, err),
         Perintah::Gpu => bagian::jalankan_gpu(bahasa, json, out, err),
+        Perintah::Battery => bagian::jalankan_baterai(bahasa, json, out, err),
         Perintah::Summary => bagian::jalankan_ringkasan(bahasa, json, out, err),
         lain => {
             let nama = lain.nama();

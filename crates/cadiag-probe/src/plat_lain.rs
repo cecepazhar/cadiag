@@ -4,6 +4,7 @@
 
 use cadiag_model::{GpuAdapter, Os, Reason, Value};
 
+use crate::baterai::MentahBaterai;
 use crate::gpu::MentahEdid;
 use crate::nilai::alasan;
 
@@ -40,4 +41,9 @@ pub fn adaptor_gpu() -> Result<Vec<GpuAdapter>, Reason> {
 /// EDID monitor tidak tersedia di platform ini.
 pub fn monitor_edid() -> Result<Vec<MentahEdid>, Reason> {
     Err(alasan("EDID monitor belum didukung di platform ini"))
+}
+
+/// Baterai tidak tersedia di platform ini.
+pub fn baterai() -> Result<Vec<MentahBaterai>, Reason> {
+    Err(alasan("baterai belum didukung di platform ini"))
 }

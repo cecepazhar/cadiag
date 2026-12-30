@@ -45,9 +45,8 @@ const BAGIAN: [&str; 11] = [
     "crash",
 ];
 
-const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 13] = [
+const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 12] = [
     &["storage"],
-    &["battery"],
     &["ports"],
     &["sensors"],
     &["software"],
@@ -215,6 +214,13 @@ fn doctor_json_terurai_dan_lengkap() -> Result<(), Galat> {
             .and_then(|v| v.as_str()),
         Some("ok"),
         "gpu harus terbaca sejak CD-008"
+    );
+    assert_eq!(
+        cari("battery")
+            .and_then(|e| e.get("status"))
+            .and_then(|v| v.as_str()),
+        Some("ok"),
+        "battery harus terbaca sejak CD-009"
     );
     assert_eq!(
         cari("storage")
@@ -559,6 +565,87 @@ fn gpu_json_terurai_dan_berisi_data_nyata() -> Result<(), Galat> {
         Some("dilaporkan"),
         "klaim gamut harus bermutu dilaporkan"
     );
+    Ok(())
+}
+
+#[test]
+fn battery_json_terurai_dan_berisi_data_nyata() -> Result<(), Galat> {
+    let hasil = jalankan(&["battery", "--json", "--lang", "en"])?;
+    assert_eq!(
+        hasil.kode,
+        Some(0),
+        "battery harus terbaca: {:?}",
+        hasil.err
+    );
+    assert!(hasil.err.is_empty());
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.section/1")
+    );
+    assert_eq!(
+        nilai.get("section").and_then(|v| v.as_str()),
+        Some("battery")
+    );
+    assert_eq!(nilai.get("status").and_then(|v| v.as_str()), Some("ok"));
+    let data = nilai.get("data").ok_or("data battery tidak ada")?;
+    for medan in [
+        "name",
+        "design_mwh",
+        "full_mwh",
+        "wear_percent",
+        "cycles",
+        "power_rate_mw",
+    ] {
+        assert!(data.get(medan).is_some(), "{medan} harus ada");
+    }
+    // PC uji punya baterai: nama, kapasitas, dan keausan terbaca.
+    let nama = data
+        .pointer("/name/value")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    assert!(!nama.is_empty(), "nama baterai harus terisi: {}", hasil.out);
+    let desain = data
+        .pointer("/design_mwh/value")
+        .and_then(|v| v.as_u64())
+        .ok_or("kapasitas desain harus terisi")?;
+    let penuh = data
+        .pointer("/full_mwh/value")
+        .and_then(|v| v.as_u64())
+        .ok_or("kapasitas penuh harus terisi")?;
+    assert!(desain > 0 && penuh > 0, "desain {desain}, penuh {penuh}");
+    let aus = data
+        .pointer("/wear_percent/value")
+        .and_then(|v| v.as_f64())
+        .ok_or("keausan harus terisi")?;
+    let harapan = (1.0 - penuh as f64 / desain as f64) * 100.0;
+    assert!(
+        (aus - harapan).abs() < 0.05,
+        "keausan {aus} harus sama dengan rumus {harapan}"
+    );
+    assert_eq!(
+        data.pointer("/wear_percent/quality")
+            .and_then(|v| v.as_str()),
+        Some("perkiraan"),
+        "keausan adalah nilai perkiraan"
+    );
+    Ok(())
+}
+
+#[test]
+fn battery_manusia_mengikuti_bahasa() -> Result<(), Galat> {
+    let id = jalankan(&["--lang", "id", "battery"])?;
+    assert_eq!(id.kode, Some(0), "battery id: {:?}", id.err);
+    assert!(id.out.contains("Kapasitas desain:"));
+    assert!(id.out.contains("Keausan:"));
+    assert!(id.out.contains("Siklus:"));
+    assert!(id.out.contains("Laju daya:"));
+    let en = jalankan(&["--lang", "en", "battery"])?;
+    assert_eq!(en.kode, Some(0), "battery en: {:?}", en.err);
+    assert!(en.out.contains("Design capacity:"));
+    assert!(en.out.contains("Wear:"));
+    assert!(en.out.contains("Cycle count:"));
+    assert!(en.out.contains("Power rate:"));
     Ok(())
 }
 

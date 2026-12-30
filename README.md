@@ -73,9 +73,9 @@ Controller dan SMART/Health log. Serial, UUID, MAC, IP, dan nama PC diganti
 dengan nilai sintetis yang sama panjang; checksum EDID dihitung ulang. `scrub`
 gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/`.
 
-## Sumber data tahap 2: CPU, RAM, board/BIOS, GPU/monitor, OS
+## Sumber data tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai/daya, OS
 
-`crates/cadiag-probe` membaca lima bagian pertama dari data nyata:
+`crates/cadiag-probe` membaca enam bagian dari data nyata:
 
 | Bagian | Sumber | Mutu |
 |---|---|---|
@@ -83,6 +83,7 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
 | `ram` | SMBIOS tipe 17 (slot, kapasitas, kecepatan, jenis, pembuat) dan tipe 16; cadangan total dari OS | `dilaporkan`; total dari OS `terukur`; **jumlah channel selalu `perkiraan`** |
 | `board` | SMBIOS tipe 2 (board) dan tipe 0 (BIOS) | `dilaporkan` |
 | `gpu` | Windows: DXGI `EnumAdapters1`/`GetDesc1` + registry kelas Display (`ProviderName`, `DriverVersion`); Linux: sysfs DRM `/sys/class/drm/card*`. Monitor: EDID dari registry `Enum\DISPLAY\*\*\Device Parameters` (enumerasi SetupAPI) atau `/sys/class/drm/*/edid` | `dilaporkan` |
+| `battery` | Windows: `IOCTL_BATTERY_QUERY_TAG` / `_INFORMATION` / `_STATUS` pada perangkat kelas Battery (SetupAPI); Linux: `/sys/class/power_supply/*` bertipe `Battery` | `dilaporkan`; keausan `perkiraan` (turunan) |
 | `os` | Windows: registry `CurrentVersion` + `RtlGetVersion`; Linux: `/etc/os-release` + `/proc/sys/kernel/osrelease` | `dilaporkan` |
 
 - Parser SMBIOS dan pembaca CPUID ditulis sendiri di `smbios.rs` dan `cpuid.rs`
@@ -112,7 +113,30 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
 - Jumlah channel diturunkan dari pola lokasi slot (`ChannelA-DIMM0` →
   kanal `A`). Bila polanya tidak dikenali, nilainya tidak tersedia dengan
   alasan; nilainya tidak pernah bermutu selain `perkiraan`.
-- Di Windows kelima probe berjalan tanpa hak administrator. Di Linux probe RAM
+- Baterai (Windows): `SetupDiGetClassDevsW` dengan `GUID_DEVCLASS_BATTERY`
+  (`DIGCF_PRESENT | DIGCF_DEVICEINTERFACE`) mendaftar baterai yang hadir;
+  `SetupDiEnumDeviceInterfaces` + `SetupDiGetDeviceInterfaceDetailW` memberi
+  jalur perangkat yang dibuka dengan `GENERIC_READ` saja. Tag diambil lewat
+  `IOCTL_BATTERY_QUERY_TAG`, lalu `IOCTL_BATTERY_QUERY_INFORMATION` untuk nama
+  (`BatteryDeviceName`), kapasitas desain/penuh, dan siklus
+  (`BATTERY_INFORMATION`), serta `IOCTL_BATTERY_QUERY_STATUS` untuk laju daya
+  (`BATTERY_STATUS.Rate`). Tidak ada `IOCTL_BATTERY_SET_INFORMATION` dan tidak
+  ada jalur tulis. Keausan `(1 - penuh / desain) x 100` bermutu `perkiraan`;
+  nilainya boleh negatif bila kapasitas penuh melebihi desain. Siklus `0`
+  dianggap tidak dilaporkan (`tidak tersedia`). Buffer status nol seluruhnya
+  atau `BATTERY_UNKNOWN_RATE` menjadi laju `tidak tersedia` dengan alasan.
+  `BATTERY_CAPACITY_RELATIVE` membuat kapasitas tidak disebut mWh; keausan
+  tetap dihitung karena rasionya tanpa satuan.
+- Baterai (Linux): `/sys/class/power_supply/*` yang `type`-nya `Battery`.
+  Kapasitas dari `energy_full_design`/`energy_full` (µWh) atau
+  `charge_full_design`/`charge_full` (µAh) x tegangan (µV); laju dari
+  `power_now` atau `current_now` x `voltage_now`; siklus dari `cycle_count`
+  dengan aturan nol yang sama. Folder tanpa entri baterai menjadi daftar kosong.
+- Baterai tanpa perangkat (PC desktop): daftar kosong disusun menjadi bagian
+  `battery` yang tetap berstatus terbaca, semua medan `tidak tersedia` dengan
+  alasan `tidak ada baterai pada PC ini` — bukan bagian gagal. Bila ada lebih
+  dari satu baterai, dilaporkan baterai dengan keausan tertinggi.
+- Di Windows keenam probe berjalan tanpa hak administrator. Di Linux probe RAM
   dan board butuh hak administrator karena berkas DMI di sysfs hanya bisa
   dibaca root.
 - Slot memori yang dilaporkan hanya modul terpasang (Size ≠ 0).
@@ -157,12 +181,14 @@ diberikan pemanggil lewat `Sampul`.
 `history`, `crash`, `verify-hw`, `ai`, `license`, `agent enroll|status|run`,
 `tui`, `doctor`). Yang berjalan sejak CD-007: `doctor`, `cpu`, `ram`, dan
 `summary` (CPU, RAM, board/BIOS, OS). Sejak CD-008 ditambah `gpu` (adaptor
-grafis dan monitor) dan `summary` ikut memuat bagian `gpu`.
+grafis dan monitor) dan `summary` ikut memuat bagian `gpu`. Sejak CD-009
+ditambah `battery` (baterai dan daya).
 
 ```sh
 cargo run -p cadiag-cli -- doctor
 cargo run -p cadiag-cli -- cpu --json
 cargo run -p cadiag-cli -- gpu --lang id
+cargo run -p cadiag-cli -- battery --json
 cargo run -p cadiag-cli -- --lang en summary
 ```
 
@@ -172,7 +198,7 @@ cargo run -p cadiag-cli -- --lang en summary
   keluarannya tabel; dengan `--json` skemanya `cadiag.doctor/1` (`sections`
   berisi `name`, `status`, `reason`; `summary` berisi `readable`,
   `unavailable`).
-- **`cpu`**, **`ram`**, **`gpu`** keluar sebagai satu bagian:
+- **`cpu`**, **`ram`**, **`gpu`**, **`battery`** keluar sebagai satu bagian:
   `cadiag.section/1` dengan `section`, `status` (`ok`/`unavailable`), lalu
   `data` atau `reason`. Bentuk `data` sama dengan isi bagian snapshot.
 - **`summary`** mengeluarkan lima bagian (`cpu`, `ram`, `board`, `gpu`, `os`)
@@ -190,7 +216,7 @@ cargo run -p cadiag-cli -- --lang en summary
   masalah, 3 butuh hak lebih, 4 butuh lisensi, 10 kesalahan program.
   `cadiag doctor` keluar 0, atau 3 bila ada bagian yang tidak terbaca karena
   butuh hak administrator (`kode_dari_gagal`). Perintah data `cpu`, `ram`,
-  `gpu`, dan `summary` keluar 0 bila semua bagiannya terbaca, 3 bila ada bagian yang butuh
+  `gpu`, `battery`, dan `summary` keluar 0 bila semua bagiannya terbaca, 3 bila ada bagian yang butuh
   hak administrator, dan 1 bila ada bagian lain yang tidak tersedia. Perintah
   paket Pro (`report`, `history`, `crash`, `verify-hw`, `ai`, `test ram`,
   `test speed`) keluar 4 selama belum ada lisensi aktif; perintah Free lain
