@@ -16,6 +16,8 @@ Hardware diagnostics for Windows and Linux. In development.
 | `crates/cadiag-agent` | Service agen |
 | `crates/cadiag-engine` | Perangkai probe, rules, dan tes |
 | `crates/cadiag-cli` | Binary `cadiag` |
+| `crates/cadiag-fixture` | Alat pengembang: ambil data mentah PC ini, samarkan jadi fixture |
+| `fixtures/` | Fixture mentah yang sudah disamarkan |
 
 ## Model data
 
@@ -27,6 +29,21 @@ dengan sumber, atau nilai tidak tersedia dengan alasan. Nilai kosong tanpa alasa
 ditolak oleh tipe data dan oleh pembaca JSON. Berkas acuan ada di
 `crates/cadiag-model/tests/fixtures/snapshot.json`; uji memastikan berkas itu sama
 persis dengan hasil serialisasi.
+
+## Fixture dan penyamar data
+
+`crates/cadiag-fixture` menangkap data mentah PC pengembang lalu menyamarkannya:
+
+```sh
+cargo run -p cadiag-fixture -- capture <folder-kerja>
+cargo run -p cadiag-fixture -- scrub <folder-kerja> fixtures/pc-2026-12-30
+cargo run -p cadiag-fixture -- check fixtures/pc-2026-12-30
+```
+
+Yang diambil: tabel SMBIOS mentah, blok EDID dari registry, NVMe Identify
+Controller dan SMART/Health log. Serial, UUID, MAC, IP, dan nama PC diganti
+dengan nilai sintetis yang sama panjang; checksum EDID dihitung ulang. `scrub`
+gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/`.
 
 ## Pemeriksaan
 
