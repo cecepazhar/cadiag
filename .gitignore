@@ -1,0 +1,10 @@
+target/
+node_modules/
+dist/
+build/
+.svelte-kit/
+.env*
+*.key
+*.pem
+.claude/
+.hermes/
