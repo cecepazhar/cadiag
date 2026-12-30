@@ -73,6 +73,38 @@ Controller dan SMART/Health log. Serial, UUID, MAC, IP, dan nama PC diganti
 dengan nilai sintetis yang sama panjang; checksum EDID dihitung ulang. `scrub`
 gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/`.
 
+## Engine dan probe
+
+`crates/cadiag-probe` menetapkan trait `Probe` (satu probe mengisi satu bagian
+snapshot) dan menjalankannya serentak:
+
+- Setiap probe berjalan di thread sendiri dengan batas waktu 5 detik per bagian
+  (`BATAS_BAKU`).
+- Probe yang macet, panic, mengembalikan galat, atau mengembalikan data untuk
+  bagian lain menjadi bagian `unavailable` dengan alasan; probe lain tidak
+  terganggu.
+- Probe yang `butuh_admin()` tidak dijalankan sama sekali bila proses tanpa hak
+  administrator; alasannya menyebut hak administrator.
+- `adalah_admin()` mendeteksi hak administrator: Windows lewat token proses
+  (`TokenElevation`), Linux lewat effective UID 0 di `/proc/self/status`. Gagal
+  membaca keadaan proses dianggap bukan administrator.
+
+`crates/cadiag-engine` merangkai probe, aturan, dan fitur tambahan:
+
+```rust
+let hasil = Engine::baru()
+    .dengan_probe(probe_baterai)
+    .dengan_fitur(fitur_tambahan)
+    .jalankan(&sampul)?;
+```
+
+Engine mengisi `Snapshot` dari hasil probe, menilai kesehatan dengan
+`cadiag-rules`, lalu memanggil setiap `FiturTambahan` yang terdaftar setelah
+snapshot dan penilaian siap. Titik sambung fitur tambahan itu trait umum;
+implementasinya didaftarkan dari crate lain. Kegagalan fitur dicatat di
+`hasil.fitur` tanpa menggagalkan snapshot. ID mesin dan waktu snapshot
+diberikan pemanggil lewat `Sampul`.
+
 ## Pemeriksaan
 
 ```sh

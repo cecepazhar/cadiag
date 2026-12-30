@@ -17,6 +17,11 @@ version = "0.1.0"
 [[package]]
 name = "cadiag-engine"
 version = "0.1.0"
+dependencies = [
+ "cadiag-model",
+ "cadiag-probe",
+ "cadiag-rules",
+]
 
 [[package]]
 name = "cadiag-fixture"
@@ -33,6 +38,9 @@ dependencies = [
 [[package]]
 name = "cadiag-probe"
 version = "0.1.0"
+dependencies = [
+ "cadiag-model",
+]
 
 [[package]]
 name = "cadiag-proto"
