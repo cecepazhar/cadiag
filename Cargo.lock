@@ -41,6 +41,11 @@ version = "0.1.0"
 [[package]]
 name = "cadiag-rules"
 version = "0.1.0"
+dependencies = [
+ "cadiag-model",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "cadiag-sensors"

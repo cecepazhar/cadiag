@@ -9,3 +9,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+cadiag-model = { path = "../cadiag-model" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

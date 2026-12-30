@@ -14,10 +14,10 @@ Diperiksa otomatis oleh `node scripts/cek-lisensi.mjs` (lihat
 | memchr | 2.8.4 | Unlicense OR MIT | serde_json (dev, cadiag-model) |
 | proc-macro2 | 1.0.113 | MIT OR Apache-2.0 | serde_derive |
 | quote | 1.0.47 | MIT OR Apache-2.0 | serde_derive |
-| serde | 1.0.230 | MIT OR Apache-2.0 | cadiag-model |
+| serde | 1.0.230 | MIT OR Apache-2.0 | cadiag-model, cadiag-rules |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 | serde, serde_json |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 | serde (fitur derive) |
-| serde_json | 1.0.157 | MIT OR Apache-2.0 | uji cadiag-model (dev) |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | uji cadiag-model, cadiag-rules (dev) |
 | syn | 3.0.12 | MIT OR Apache-2.0 | serde_derive |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | proc-macro2 |
 | zmij | 1.0.23 | MIT | serde_json |
