@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/cecepazhar/cadiag"
+
+[workspace.lints.clippy]
+# Aturan AGENTS.md 10: tidak ada unwrap, expect, atau indexing tanpa pemeriksaan.
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"

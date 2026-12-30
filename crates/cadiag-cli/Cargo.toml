@@ -1,0 +1,15 @@
+[package]
+name = "cadiag-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "cadiag"
+path = "src/main.rs"
+
+[dependencies]
