@@ -10,10 +10,12 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+#[cfg(windows)]
+use cadiag_fixture::NAMA_CATATAN;
+use cadiag_fixture::NAMA_PENGENAL;
 use cadiag_fixture::anon::PengenalSet;
 use cadiag_fixture::bundle;
 use cadiag_fixture::galat::FixtureError;
-use cadiag_fixture::{NAMA_CATATAN, NAMA_PENGENAL};
 
 fn main() -> ExitCode {
     match jalan() {

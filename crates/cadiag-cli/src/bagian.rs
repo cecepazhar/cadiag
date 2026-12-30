@@ -13,10 +13,10 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use cadiag_model::{Board, Cpu, Os, Ram, Reason, Section};
+use cadiag_model::{Board, Cpu, Gpu, Os, Ram, Reason, Section};
 use cadiag_probe::{
-    BATAS_BAKU, Bagian, DataBagian, HasilProbe, Konteks, Probe, ProbeCpu, ProbeOs, ProbePapan,
-    ProbeRam, SebabGagal, adalah_admin, jalankan_semua,
+    BATAS_BAKU, Bagian, DataBagian, HasilProbe, Konteks, Probe, ProbeCpu, ProbeGpu, ProbeOs,
+    ProbePapan, ProbeRam, SebabGagal, adalah_admin, jalankan_semua,
 };
 use cadiag_rules::Bahasa;
 
@@ -77,6 +77,13 @@ fn ke_papan(hasil: &[HasilProbe]) -> Section<Board> {
 fn ke_os(hasil: &[HasilProbe]) -> Section<Os> {
     ekstrak(hasil, Bagian::Os, |d| match d {
         DataBagian::Os(o) => Some(o),
+        _ => None,
+    })
+}
+
+fn ke_gpu(hasil: &[HasilProbe]) -> Section<Gpu> {
+    ekstrak(hasil, Bagian::Gpu, |d| match d {
+        DataBagian::Gpu(g) => Some(g),
         _ => None,
     })
 }
@@ -184,7 +191,29 @@ pub fn jalankan_ram(
     keluarkan(kode_hasil(&hasil, &[Bagian::Ram]), teks, out, err)
 }
 
-/// Menjalankan `cadiag summary`: CPU, RAM, board/BIOS, dan OS.
+/// Menjalankan `cadiag gpu`.
+pub fn jalankan_gpu(
+    bahasa: Bahasa,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    let hasil = jalankan_probe(vec![Arc::new(ProbeGpu)]);
+    let bagian = ke_gpu(&hasil);
+    let teks = if json {
+        keluaran::bagian_json("gpu", &bagian, VERSI, bahasa)
+    } else {
+        Ok(manusia_bagian(
+            &bagian,
+            "gpu",
+            tampilan::gpu_manusia,
+            bahasa,
+        ))
+    };
+    keluarkan(kode_hasil(&hasil, &[Bagian::Gpu]), teks, out, err)
+}
+
+/// Menjalankan `cadiag summary`: CPU, RAM, board/BIOS, GPU, dan OS.
 pub fn jalankan_ringkasan(
     bahasa: Bahasa,
     json: bool,
@@ -195,23 +224,31 @@ pub fn jalankan_ringkasan(
         Arc::new(ProbeCpu),
         Arc::new(ProbeRam),
         Arc::new(ProbePapan),
+        Arc::new(ProbeGpu),
         Arc::new(ProbeOs),
     ]);
     let cpu = ke_cpu(&hasil);
     let ram = ke_ram(&hasil);
     let papan = ke_papan(&hasil);
+    let gpu = ke_gpu(&hasil);
     let os = ke_os(&hasil);
     let teks = if json {
-        keluaran::ringkasan_json(&cpu, &ram, &papan, &os, VERSI, bahasa)
+        keluaran::ringkasan_json(&cpu, &ram, &papan, &gpu, &os, VERSI, bahasa)
     } else {
         Ok(tampilan::ringkasan_manusia(
-            &cpu, &ram, &papan, &os, VERSI, bahasa,
+            &cpu, &ram, &papan, &gpu, &os, VERSI, bahasa,
         ))
     };
     keluarkan(
         kode_hasil(
             &hasil,
-            &[Bagian::Cpu, Bagian::Ram, Bagian::Board, Bagian::Os],
+            &[
+                Bagian::Cpu,
+                Bagian::Ram,
+                Bagian::Board,
+                Bagian::Gpu,
+                Bagian::Os,
+            ],
         ),
         teks,
         out,
@@ -241,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn ringkasan_json_memuat_empat_bagian() -> Result<(), Box<dyn std::error::Error>> {
+    fn ringkasan_json_memuat_lima_bagian() -> Result<(), Box<dyn std::error::Error>> {
         let mut out: Vec<u8> = Vec::new();
         let mut err: Vec<u8> = Vec::new();
         let kode = jalankan_ringkasan(Bahasa::Inggris, true, &mut out, &mut err);
@@ -258,7 +295,7 @@ mod tests {
             .get("sections")
             .and_then(|v| v.as_object())
             .ok_or("sections bukan objek")?;
-        for nama in ["cpu", "ram", "board", "os"] {
+        for nama in ["cpu", "ram", "board", "gpu", "os"] {
             assert!(bagian.contains_key(nama), "{nama} harus ada");
         }
         Ok(())

@@ -45,8 +45,7 @@ const BAGIAN: [&str; 11] = [
     "crash",
 ];
 
-const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 14] = [
-    &["gpu"],
+const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 13] = [
     &["storage"],
     &["battery"],
     &["ports"],
@@ -214,10 +213,17 @@ fn doctor_json_terurai_dan_lengkap() -> Result<(), Galat> {
         cari("gpu")
             .and_then(|e| e.get("status"))
             .and_then(|v| v.as_str()),
+        Some("ok"),
+        "gpu harus terbaca sejak CD-008"
+    );
+    assert_eq!(
+        cari("storage")
+            .and_then(|e| e.get("status"))
+            .and_then(|v| v.as_str()),
         Some("unavailable")
     );
     assert_eq!(
-        cari("gpu")
+        cari("storage")
             .and_then(|e| e.get("reason"))
             .and_then(|v| v.as_str()),
         Some("belum ada pembaca untuk bagian ini")
@@ -231,15 +237,17 @@ fn doctor_json_bahasa_inggris() -> Result<(), Galat> {
     assert!(kode_doctor(hasil.kode));
     let nilai = nilai_json(&hasil)?;
     assert_eq!(nilai.get("language").and_then(|v| v.as_str()), Some("en"));
-    let gpu = nilai
+    let storage = nilai
         .get("sections")
         .and_then(|v| v.as_array())
         .and_then(|a| {
             a.iter()
-                .find(|e| e.get("name").and_then(|v| v.as_str()) == Some("gpu"))
+                .find(|e| e.get("name").and_then(|v| v.as_str()) == Some("storage"))
         });
     assert_eq!(
-        gpu.and_then(|v| v.get("reason")).and_then(|v| v.as_str()),
+        storage
+            .and_then(|v| v.get("reason"))
+            .and_then(|v| v.as_str()),
         Some("no reader for this section yet")
     );
     Ok(())
@@ -444,7 +452,7 @@ fn ram_json_dugaan_channel_selalu_perkiraan() -> Result<(), Galat> {
 }
 
 #[test]
-fn summary_json_memuat_empat_bagian() -> Result<(), Galat> {
+fn summary_json_memuat_lima_bagian() -> Result<(), Galat> {
     let hasil = jalankan(&["summary", "--json", "--lang", "en"])?;
     assert!(
         matches!(hasil.kode, Some(0) | Some(1) | Some(3)),
@@ -461,7 +469,7 @@ fn summary_json_memuat_empat_bagian() -> Result<(), Galat> {
         .get("sections")
         .and_then(|v| v.as_object())
         .ok_or("sections bukan objek")?;
-    for nama in ["cpu", "ram", "board", "os"] {
+    for nama in ["cpu", "ram", "board", "gpu", "os"] {
         let isi = bagian.get(nama).ok_or("bagian tidak ada")?;
         let status = isi.get("status").and_then(|v| v.as_str()).unwrap_or("");
         assert!(
@@ -482,6 +490,74 @@ fn summary_json_memuat_empat_bagian() -> Result<(), Galat> {
             .and_then(|v| v.get("status"))
             .and_then(|v| v.as_str()),
         Some("ok")
+    );
+    assert_eq!(
+        bagian
+            .get("gpu")
+            .and_then(|v| v.get("status"))
+            .and_then(|v| v.as_str()),
+        Some("ok"),
+        "gpu harus terbaca sejak CD-008"
+    );
+    Ok(())
+}
+
+#[test]
+fn gpu_json_terurai_dan_berisi_data_nyata() -> Result<(), Galat> {
+    let hasil = jalankan(&["gpu", "--json"])?;
+    assert_eq!(hasil.kode, Some(0), "gpu harus terbaca: {:?}", hasil.err);
+    assert!(hasil.err.is_empty());
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.section/1")
+    );
+    assert_eq!(nilai.get("section").and_then(|v| v.as_str()), Some("gpu"));
+    assert_eq!(nilai.get("status").and_then(|v| v.as_str()), Some("ok"));
+    let data = nilai.get("data").ok_or("data gpu tidak ada")?;
+    let adaptor = data
+        .get("adapters")
+        .and_then(|v| v.get("value"))
+        .and_then(|v| v.as_array())
+        .ok_or("adapters bukan array")?;
+    assert!(!adaptor.is_empty(), "adaptor grafis harus ada");
+    let nama = adaptor
+        .first()
+        .and_then(|a| a.get("name"))
+        .and_then(|v| v.get("value"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    assert!(!nama.is_empty(), "nama adaptor harus terisi");
+    let monitor = data
+        .get("monitors")
+        .and_then(|v| v.get("value"))
+        .and_then(|v| v.as_array())
+        .ok_or("monitors bukan array")?;
+    assert!(!monitor.is_empty(), "monitor harus terdeteksi");
+    let resolusi = monitor
+        .iter()
+        .filter_map(|m| {
+            let x = m.get("resolution_x")?.get("value")?.as_u64()?;
+            let y = m.get("resolution_y")?.get("value")?.as_u64()?;
+            Some((x, y))
+        })
+        .next();
+    let (x, y) = resolusi.ok_or("minimal satu monitor harus punya resolusi")?;
+    assert!(x >= 640 && y >= 480, "resolusi tidak wajar: {x}x{y}");
+    let gamut = monitor
+        .iter()
+        .filter_map(|m| m.get("gamut_claim")?.get("value")?.as_str())
+        .next()
+        .unwrap_or("");
+    assert!(!gamut.is_empty(), "klaim gamut harus terisi");
+    assert_eq!(
+        monitor
+            .first()
+            .and_then(|m| m.get("gamut_claim"))
+            .and_then(|v| v.get("quality"))
+            .and_then(|v| v.as_str()),
+        Some("dilaporkan"),
+        "klaim gamut harus bermutu dilaporkan"
     );
     Ok(())
 }

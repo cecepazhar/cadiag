@@ -10,6 +10,9 @@
 //! sistem operasi ([`sistem`]); sumber data Windows ([`plat_windows`]) dan
 //! Linux ([`plat_linux`]).
 //!
+//! Tahap 2 (CD-008): parser EDID ([`edid`], blok dasar dan ekstensi CEA-861)
+//! dan probe GPU/monitor ([`gpu`]).
+//!
 //! Aturan yang dijaga crate ini:
 //!
 //! - Batas waktu baku tiap bagian [`BATAS_BAKU`] = 5 detik.
@@ -23,6 +26,8 @@
 
 pub mod cpu;
 pub mod cpuid;
+pub mod edid;
+pub mod gpu;
 mod hak;
 #[cfg(unix)]
 mod hak_unix;
@@ -55,4 +60,4 @@ mod tabel;
 pub use hak::adalah_admin;
 pub use jalankan::{BATAS_BAKU, Gagal, HasilProbe, SebabGagal, jalankan_semua};
 pub use probe::{Bagian, DataBagian, Konteks, Probe};
-pub use probes::{ProbeCpu, ProbeOs, ProbePapan, ProbeRam, probe_tahap2};
+pub use probes::{ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbeRam, probe_tahap2};

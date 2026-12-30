@@ -61,6 +61,7 @@ where
         Perintah::Doctor => jalankan_dokter(bahasa, json, out, err),
         Perintah::Cpu => bagian::jalankan_cpu(bahasa, json, out, err),
         Perintah::Ram => bagian::jalankan_ram(bahasa, json, out, err),
+        Perintah::Gpu => bagian::jalankan_gpu(bahasa, json, out, err),
         Perintah::Summary => bagian::jalankan_ringkasan(bahasa, json, out, err),
         lain => {
             let nama = lain.nama();
@@ -250,7 +251,8 @@ mod tests {
         for bagian in cadiag_probe::Bagian::SEMUA {
             assert!(out.contains(bagian.kunci()));
         }
-        // Sejak CD-007 CPU dan OS selalu punya pembaca di Windows dan Linux.
+        // Sejak CD-007 CPU dan OS selalu punya pembaca di Windows dan Linux;
+        // sejak CD-008 GPU juga.
         assert!(
             out.lines()
                 .any(|b| b.starts_with("cpu") && b.contains("terbaca")),
@@ -261,10 +263,15 @@ mod tests {
                 .any(|b| b.starts_with("os") && b.contains("terbaca")),
             "os harus terbaca:\n{out}"
         );
+        assert!(
+            out.lines()
+                .any(|b| b.starts_with("gpu") && b.contains("terbaca")),
+            "gpu harus terbaca:\n{out}"
+        );
         // Bagian yang belum punya pembaca tetap menyebut alasannya.
         assert!(
             out.lines()
-                .any(|b| b.starts_with("gpu") && b.contains("belum ada pembaca"))
+                .any(|b| b.starts_with("storage") && b.contains("belum ada pembaca"))
         );
     }
 
@@ -321,7 +328,7 @@ mod tests {
 
     #[test]
     fn perintah_free_belum_ada_keluar_10() {
-        let (kode, out, err) = jalan(&["--lang", "id", "gpu"]);
+        let (kode, out, err) = jalan(&["--lang", "id", "storage"]);
         assert_eq!(kode, KodeKeluar::GalatProgram);
         assert!(out.is_empty());
         assert!(err.contains("belum diimplementasikan"));

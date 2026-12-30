@@ -1,15 +1,17 @@
-//! Probe tahap 2: CPU, RAM, board/BIOS, dan sistem operasi.
+//! Probe tahap 2: CPU, RAM, board/BIOS, GPU/monitor, dan sistem operasi.
 //!
-//! Keempat probe ini mengisi bagian `cpu`, `ram`, `board`, dan `os`. Di Linux,
-//! probe RAM dan board butuh hak administrator karena tabel DMI di sysfs hanya
-//! bisa dibaca root; di Windows `GetSystemFirmwareTable` bisa dibaca tanpa hak
-//! administrator.
+//! Kelima probe ini mengisi bagian `cpu`, `ram`, `board`, `gpu`, dan `os`. Di
+//! Linux, probe RAM dan board butuh hak administrator karena tabel DMI di
+//! sysfs hanya bisa dibaca root; di Windows `GetSystemFirmwareTable` bisa
+//! dibaca tanpa hak administrator. Probe GPU tidak butuh hak administrator di
+//! kedua sistem.
 
 use std::sync::Arc;
 
 use cadiag_model::Reason;
 
 use crate::cpu::baca_cpu;
+use crate::gpu::baca_gpu;
 use crate::papan::baca_papan;
 use crate::probe::{Bagian, DataBagian, Konteks, Probe};
 use crate::ram::baca_ram;
@@ -77,6 +79,23 @@ impl Probe for ProbePapan {
     }
 }
 
+/// Probe bagian GPU dan monitor (DXGI/SetupAPI atau sysfs DRM, ditambah EDID).
+pub struct ProbeGpu;
+
+impl Probe for ProbeGpu {
+    fn bagian(&self) -> Bagian {
+        Bagian::Gpu
+    }
+
+    fn nama(&self) -> &'static str {
+        "gpu-monitor"
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Gpu(baca_gpu()?))
+    }
+}
+
 /// Probe bagian sistem operasi.
 pub struct ProbeOs;
 
@@ -100,6 +119,7 @@ pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
         Arc::new(ProbeCpu),
         Arc::new(ProbeRam),
         Arc::new(ProbePapan),
+        Arc::new(ProbeGpu),
         Arc::new(ProbeOs),
     ]
 }

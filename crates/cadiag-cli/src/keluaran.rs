@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use cadiag_model::{Board, Cpu, Os, Ram, Section};
+use cadiag_model::{Board, Cpu, Gpu, Os, Ram, Section};
 use cadiag_rules::{Bahasa, Teks};
 use serde::Serialize;
 
@@ -231,11 +231,12 @@ pub fn bagian_json<T: Serialize>(
     Ok(teks)
 }
 
-/// Keluaran JSON `summary`: empat bagian dalam satu dokumen.
+/// Keluaran JSON `summary`: lima bagian dalam satu dokumen.
 pub fn ringkasan_json(
     cpu: &Section<Cpu>,
     ram: &Section<Ram>,
     papan: &Section<Board>,
+    gpu: &Section<Gpu>,
     os: &Section<Os>,
     versi: &str,
     bahasa: Bahasa,
@@ -244,6 +245,7 @@ pub fn ringkasan_json(
     bagian.insert("cpu".into(), serde_json::to_value(cpu)?);
     bagian.insert("ram".into(), serde_json::to_value(ram)?);
     bagian.insert("board".into(), serde_json::to_value(papan)?);
+    bagian.insert("gpu".into(), serde_json::to_value(gpu)?);
     bagian.insert("os".into(), serde_json::to_value(os)?);
     let mut isi = serde_json::Map::new();
     isi.insert("schema".into(), SKEMA_RINGKASAN.into());

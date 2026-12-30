@@ -73,29 +73,46 @@ Controller dan SMART/Health log. Serial, UUID, MAC, IP, dan nama PC diganti
 dengan nilai sintetis yang sama panjang; checksum EDID dihitung ulang. `scrub`
 gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/`.
 
-## Sumber data tahap 2: CPU, RAM, board/BIOS, OS
+## Sumber data tahap 2: CPU, RAM, board/BIOS, GPU/monitor, OS
 
-`crates/cadiag-probe` membaca empat bagian pertama dari data nyata:
+`crates/cadiag-probe` membaca lima bagian pertama dari data nyata:
 
 | Bagian | Sumber | Mutu |
 |---|---|---|
 | `cpu` | CPUID daun 0, 1, 4, 7, 0xB, 0x16 (tanpa OS, tanpa hak khusus); soket dari SMBIOS tipe 4; jumlah thread logis dari `available_parallelism` | CPUID `dilaporkan`, cache `terukur`, thread logis `terukur` |
 | `ram` | SMBIOS tipe 17 (slot, kapasitas, kecepatan, jenis, pembuat) dan tipe 16; cadangan total dari OS | `dilaporkan`; total dari OS `terukur`; **jumlah channel selalu `perkiraan`** |
 | `board` | SMBIOS tipe 2 (board) dan tipe 0 (BIOS) | `dilaporkan` |
+| `gpu` | Windows: DXGI `EnumAdapters1`/`GetDesc1` + registry kelas Display (`ProviderName`, `DriverVersion`); Linux: sysfs DRM `/sys/class/drm/card*`. Monitor: EDID dari registry `Enum\DISPLAY\*\*\Device Parameters` (enumerasi SetupAPI) atau `/sys/class/drm/*/edid` | `dilaporkan` |
 | `os` | Windows: registry `CurrentVersion` + `RtlGetVersion`; Linux: `/etc/os-release` + `/proc/sys/kernel/osrelease` | `dilaporkan` |
 
 - Parser SMBIOS dan pembaca CPUID ditulis sendiri di `smbios.rs` dan `cpuid.rs`
   (tanpa crate luar, tanpa `unsafe`). Data terpotong tidak membuat parser gagal
   total: struktur yang utuh dikembalikan, `terpotong` bernilai benar, dan
   `berakhir` bernilai salah bila penanda tipe 127 tidak ditemukan.
+- Parser EDID ada di `edid.rs`: blok dasar 128 bita dan blok ekstensi (CEA-861
+  dengan blok data dan DTD tambahan, Colorimetry Data Block, tag lain dihitung
+  saja), checksum per blok, tanpa `unsafe`. Nomor seri EDID (32 bit dan string
+  `0xFF`) sengaja tidak disimpan. Blok ekstensi yang rusak dilewati dengan
+  catatan; blok dasar rusak menjadi galat, bukan panic.
+- Monitor: nama dari deskriptor `0xFC`, resolusi dari DTD pertama (blok dasar
+  lalu blok ekstensi), diagonal dihitung dari ukuran tampak cm (bita 21-22),
+  dan `gamut_claim` dari klaim Colorimetry CTA-861 atau koordinat kromatisitas
+  primer yang dicocokkan ke gamut baku (sRGB, Adobe RGB, DCI-P3, BT.2020,
+  toleransi 20/1024). Semuanya klaim pabrik, bukan hasil ukur.
 - Sumber Windows: `GetSystemFirmwareTable('RSMB')` (SMBIOS),
   `GlobalMemoryStatusEx` (total RAM cadangan), `RtlGetVersion` dan registry
-  (nomor versi dan tanggal pemasangan). Sumber Linux: sysfs
-  `/sys/firmware/dmi/tables/DMI`, `/proc/meminfo`, `/etc/os-release`.
+  (nomor versi dan tanggal pemasangan), `CreateDXGIFactory1` dari `dxgi.dll`
+  (adaptor; hanya `unsafe` di pembungkus kecil `slot_vtable`), dan SetupAPI
+  (`SetupDiGetClassDevsW`/`SetupDiEnumDeviceInfo`/`SetupDiGetDeviceInstanceIdW`)
+  untuk monitor yang hadir. Adaptor berlabel `DXGI_ADAPTER_FLAG_SOFTWARE`
+  (renderer perangkat lunak) tidak dilaporkan sebagai GPU. Sumber Linux: sysfs
+  `/sys/firmware/dmi/tables/DMI`, `/proc/meminfo`, `/etc/os-release`,
+  `/sys/class/drm`. Nama pemasaran adaptor tidak ada di sysfs DRM, jadi di
+  Linux medan itu `tidak tersedia` dengan alasan.
 - Jumlah channel diturunkan dari pola lokasi slot (`ChannelA-DIMM0` →
   kanal `A`). Bila polanya tidak dikenali, nilainya tidak tersedia dengan
   alasan; nilainya tidak pernah bermutu selain `perkiraan`.
-- Di Windows keempat probe berjalan tanpa hak administrator. Di Linux probe RAM
+- Di Windows kelima probe berjalan tanpa hak administrator. Di Linux probe RAM
   dan board butuh hak administrator karena berkas DMI di sysfs hanya bisa
   dibaca root.
 - Slot memori yang dilaporkan hanya modul terpasang (Size ≠ 0).
@@ -139,11 +156,13 @@ diberikan pemanggil lewat `Sampul`.
 `ports`, `sensors`, `software`, `test cpu|ram|audio|speed`, `inspect`, `report`,
 `history`, `crash`, `verify-hw`, `ai`, `license`, `agent enroll|status|run`,
 `tui`, `doctor`). Yang berjalan sejak CD-007: `doctor`, `cpu`, `ram`, dan
-`summary` (CPU, RAM, board/BIOS, OS).
+`summary` (CPU, RAM, board/BIOS, OS). Sejak CD-008 ditambah `gpu` (adaptor
+grafis dan monitor) dan `summary` ikut memuat bagian `gpu`.
 
 ```sh
 cargo run -p cadiag-cli -- doctor
 cargo run -p cadiag-cli -- cpu --json
+cargo run -p cadiag-cli -- gpu --lang id
 cargo run -p cadiag-cli -- --lang en summary
 ```
 
@@ -153,11 +172,11 @@ cargo run -p cadiag-cli -- --lang en summary
   keluarannya tabel; dengan `--json` skemanya `cadiag.doctor/1` (`sections`
   berisi `name`, `status`, `reason`; `summary` berisi `readable`,
   `unavailable`).
-- **`cpu`**, **`ram`** keluar sebagai satu bagian: `cadiag.section/1` dengan
-  `section`, `status` (`ok`/`unavailable`), lalu `data` atau `reason`. Bentuk
-  `data` sama dengan isi bagian snapshot.
-- **`summary`** mengeluarkan empat bagian (`cpu`, `ram`, `board`, `os`) dalam
-  `cadiag.summary/1`; tiap bagian berbentuk `{status, data|reason}`.
+- **`cpu`**, **`ram`**, **`gpu`** keluar sebagai satu bagian:
+  `cadiag.section/1` dengan `section`, `status` (`ok`/`unavailable`), lalu
+  `data` atau `reason`. Bentuk `data` sama dengan isi bagian snapshot.
+- **`summary`** mengeluarkan lima bagian (`cpu`, `ram`, `board`, `gpu`, `os`)
+  dalam `cadiag.summary/1`; tiap bagian berbentuk `{status, data|reason}`.
 - Pada keluaran manusia, setiap nilai ditulis bersama mutunya (`terukur`,
   `dilaporkan`, `perkiraan`) dan nilai yang tidak tersedia disertai alasannya.
 - **`--json`** berlaku untuk semua perintah dan boleh diletakkan sebelum atau
@@ -170,8 +189,8 @@ cargo run -p cadiag-cli -- --lang en summary
 - **Kode keluar** (02-Arsitektur bagian 7): 0 sehat, 1 ada peringatan, 2 ada
   masalah, 3 butuh hak lebih, 4 butuh lisensi, 10 kesalahan program.
   `cadiag doctor` keluar 0, atau 3 bila ada bagian yang tidak terbaca karena
-  butuh hak administrator (`kode_dari_gagal`). Perintah data `cpu`, `ram`, dan
-  `summary` keluar 0 bila semua bagiannya terbaca, 3 bila ada bagian yang butuh
+  butuh hak administrator (`kode_dari_gagal`). Perintah data `cpu`, `ram`,
+  `gpu`, dan `summary` keluar 0 bila semua bagiannya terbaca, 3 bila ada bagian yang butuh
   hak administrator, dan 1 bila ada bagian lain yang tidak tersedia. Perintah
   paket Pro (`report`, `history`, `crash`, `verify-hw`, `ai`, `test ram`,
   `test speed`) keluar 4 selama belum ada lisensi aktif; perintah Free lain

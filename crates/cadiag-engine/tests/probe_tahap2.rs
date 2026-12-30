@@ -86,3 +86,34 @@ fn engine_mengisi_bagian_cpu_ram_board_os() -> Result<(), Galat> {
     }
     Ok(())
 }
+
+#[cfg(windows)]
+#[test]
+fn engine_mengisi_bagian_gpu_tanpa_hak_admin() -> Result<(), Galat> {
+    use cadiag_probe::ProbeGpu;
+
+    let hasil = Engine::baru()
+        .dengan_admin(false)
+        .dengan_probe(ProbeGpu)
+        .jalankan(&sampul()?)?;
+
+    let gpu = hasil
+        .snapshot
+        .sections
+        .gpu
+        .as_ref()
+        .ok_or("bagian gpu tidak ada")?;
+    assert!(gpu.is_ready(), "gpu harus terbaca tanpa hak administrator");
+    let data = gpu.data().ok_or("data gpu tidak ada")?;
+    let adaptor = data.adapters.value().cloned().unwrap_or_default();
+    assert!(!adaptor.is_empty(), "adaptor grafis harus terbaca");
+    let monitor = data.monitors.value().cloned().unwrap_or_default();
+    assert!(!monitor.is_empty(), "monitor harus terbaca dari EDID");
+    assert!(
+        monitor
+            .iter()
+            .any(|m| m.resolution_x.value().is_some() && m.resolution_y.value().is_some()),
+        "minimal satu monitor harus punya resolusi"
+    );
+    Ok(())
+}

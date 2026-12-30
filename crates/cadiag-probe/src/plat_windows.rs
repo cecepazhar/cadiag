@@ -1,15 +1,18 @@
-//! Sumber data Windows: tabel SMBIOS, total RAM, dan bagian sistem operasi.
+//! Sumber data Windows: tabel SMBIOS, total RAM, bagian sistem operasi, GPU
+//! lewat DXGI + registry kelas Display, dan EDID monitor lewat SetupAPI.
 //!
 //! Semua panggilan sistem di berkas ini hanya membaca: tabel firmware
 //! (`GetSystemFirmwareTable`), status memori (`GlobalMemoryStatusEx`), versi
-//! (`RtlGetVersion`), dan nilai registry `CurrentVersion`. Tidak ada satu pun
-//! panggilan yang menulis ke disk, MSR, SMBus, atau firmware.
+//! (`RtlGetVersion`), nilai registry, enumerasi adaptor DXGI, dan enumerasi
+//! perangkat SetupAPI. Tidak ada satu pun panggilan yang menulis ke disk, MSR,
+//! SMBus, atau firmware.
 
 use std::ffi::c_void;
 use std::ptr;
 
-use cadiag_model::{Os, Reason, Value};
+use cadiag_model::{GpuAdapter, Os, Reason, Value};
 
+use crate::gpu::MentahEdid;
 use crate::nilai::{alasan, sumber};
 
 type Hkey = usize;
@@ -52,8 +55,24 @@ unsafe extern "system" {
         data: *mut u8,
         panjang: *mut u32,
     ) -> i32;
+    fn RegEnumKeyExW(
+        kunci: Hkey,
+        indeks: u32,
+        nama: *mut u16,
+        panjang_nama: *mut u32,
+        dicadangkan: *mut u32,
+        kelas: *mut u16,
+        panjang_kelas: *mut u32,
+        terakhir_ditulis: *mut c_void,
+    ) -> i32;
     fn RegCloseKey(kunci: Hkey) -> i32;
 }
+
+/// Kunci kelas Display (adaptor grafis) di registry.
+const KELAS_DISPLAY: &str =
+    "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}";
+/// Awalan kunci `Enum` tempat ID instans perangkat berada.
+const AWALAN_ENUM: &str = "SYSTEM\\CurrentControlSet\\Enum\\";
 
 #[repr(C)]
 struct MemoryStatusEx {
@@ -160,9 +179,9 @@ fn lebar(teks: &str) -> Vec<u16> {
     teks.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Nilai registry apa adanya: jenis dan isinya.
-fn reg_nilai(nama: &str) -> Option<(u32, Vec<u8>)> {
-    let sub = lebar(SUBKUNCI);
+/// Nilai registry apa adanya (jenis dan isinya) di bawah satu subkunci HKLM.
+fn reg_nilai_sub(subkunci: &str, nama: &str) -> Option<(u32, Vec<u8>)> {
+    let sub = lebar(subkunci);
     let mut kunci: Hkey = 0;
     // SAFETY: `sub` berakhiran nol dan hidup selama panggilan; `kunci` milik kita.
     let rc = unsafe { RegOpenKeyExW(HKLM, sub.as_ptr(), 0, KEY_READ, &mut kunci) };
@@ -213,9 +232,14 @@ fn reg_nilai(nama: &str) -> Option<(u32, Vec<u8>)> {
     Some((jenis, isi))
 }
 
-/// Nilai registry bertipe teks.
-fn reg_teks(nama: &str) -> Option<String> {
-    let (jenis, isi) = reg_nilai(nama)?;
+/// Nilai registry apa adanya di bawah kunci `CurrentVersion`.
+fn reg_nilai(nama: &str) -> Option<(u32, Vec<u8>)> {
+    reg_nilai_sub(SUBKUNCI, nama)
+}
+
+/// Nilai registry bertipe teks di bawah satu subkunci HKLM.
+fn reg_teks_sub(subkunci: &str, nama: &str) -> Option<String> {
+    let (jenis, isi) = reg_nilai_sub(subkunci, nama)?;
     if jenis != REG_SZ && jenis != REG_EXPAND_SZ {
         return None;
     }
@@ -229,7 +253,12 @@ fn reg_teks(nama: &str) -> Option<String> {
     (!teks.is_empty()).then_some(teks)
 }
 
-/// Nilai registry bertipe DWORD.
+/// Nilai registry bertipe teks di bawah kunci `CurrentVersion`.
+fn reg_teks(nama: &str) -> Option<String> {
+    reg_teks_sub(SUBKUNCI, nama)
+}
+
+/// Nilai registry bertipe DWORD di bawah kunci `CurrentVersion`.
 fn reg_u32(nama: &str) -> Option<u32> {
     let (jenis, isi) = reg_nilai(nama)?;
     if jenis != REG_DWORD || isi.len() < 4 {
@@ -238,6 +267,46 @@ fn reg_u32(nama: &str) -> Option<u32> {
     let mut kotak = [0u8; 4];
     kotak.copy_from_slice(isi.get(..4)?);
     Some(u32::from_le_bytes(kotak))
+}
+
+/// Nama semua subkunci di bawah satu kunci HKLM, urut seperti registry.
+fn reg_subkunci(subkunci: &str) -> Vec<String> {
+    let sub = lebar(subkunci);
+    let mut kunci: Hkey = 0;
+    // SAFETY: `sub` berakhiran nol dan hidup selama panggilan; `kunci` milik kita.
+    let rc = unsafe { RegOpenKeyExW(HKLM, sub.as_ptr(), 0, KEY_READ, &mut kunci) };
+    if rc != 0 || kunci == 0 {
+        return Vec::new();
+    }
+    let mut hasil = Vec::new();
+    for indeks in 0..1024u32 {
+        let mut nama = [0u16; 256];
+        let mut panjang: u32 = 256;
+        // SAFETY: buffer 256 u16 milik kita; `panjang` menyatakan kapasitasnya
+        // dan diisi jumlah karakter nama; argumen lain boleh nol.
+        let rc = unsafe {
+            RegEnumKeyExW(
+                kunci,
+                indeks,
+                nama.as_mut_ptr(),
+                &mut panjang,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        };
+        if rc != 0 {
+            break;
+        }
+        let ukuran = usize::try_from(panjang).unwrap_or(0).min(nama.len());
+        hasil.push(String::from_utf16_lossy(nama.get(..ukuran).unwrap_or(&[])));
+    }
+    // SAFETY: `kunci` dibuka di atas dan belum ditutup.
+    unsafe {
+        RegCloseKey(kunci);
+    }
+    hasil
 }
 
 /// Nama pemasaran Windows; `ProductName` di Windows 11 masih tertulis
@@ -337,6 +406,348 @@ pub fn sistem_operasi() -> Os {
         architecture: arsitektur,
         installed_at: dipasang,
     }
+}
+
+/// GUID 16 bita untuk argumen COM dan SetupAPI.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Guid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+impl Guid {
+    /// GUID nol untuk diisi API.
+    fn kosong() -> Guid {
+        Guid {
+            data1: 0,
+            data2: 0,
+            data3: 0,
+            data4: [0; 8],
+        }
+    }
+}
+
+/// `IID_IDXGIFactory1`.
+const IID_IDXGIFACTORY1: Guid = Guid {
+    data1: 0x770a_ae78,
+    data2: 0xf26f,
+    data3: 0x4dba,
+    data4: [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87],
+};
+
+/// `GUID_DEVCLASS_MONITOR`.
+const GUID_KELAS_MONITOR: Guid = Guid {
+    data1: 0x4d36_e96e,
+    data2: 0xe325,
+    data3: 0x11ce,
+    data4: [0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18],
+};
+
+/// `DXGI_ADAPTER_DESC1` (dxgi.h): nama adaptor dan memori khusus GPU.
+#[repr(C)]
+struct DeskripsiAdaptor1 {
+    deskripsi: [u16; 128],
+    vendor_id: u32,
+    device_id: u32,
+    sub_sys_id: u32,
+    revisi: u32,
+    memori_video: usize,
+    memori_sistem: usize,
+    memori_bagi: usize,
+    luid_low: u32,
+    luid_tinggi: i32,
+    bendera: u32,
+}
+
+/// Deskripsi adaptor kosong untuk diisi DXGI.
+fn deskripsi_kosong() -> DeskripsiAdaptor1 {
+    DeskripsiAdaptor1 {
+        deskripsi: [0; 128],
+        vendor_id: 0,
+        device_id: 0,
+        sub_sys_id: 0,
+        revisi: 0,
+        memori_video: 0,
+        memori_sistem: 0,
+        memori_bagi: 0,
+        luid_low: 0,
+        luid_tinggi: 0,
+        bendera: 0,
+    }
+}
+
+/// `SP_DEVINFO_DATA` (setupapi.h).
+#[repr(C)]
+struct SpDevinfoData {
+    cb_size: u32,
+    class_guid: Guid,
+    dev_inst: u32,
+    reserved: usize,
+}
+
+#[link(name = "dxgi")]
+unsafe extern "system" {
+    fn CreateDXGIFactory1(riid: *const Guid, pp_factory: *mut *mut c_void) -> i32;
+}
+
+#[link(name = "setupapi")]
+unsafe extern "system" {
+    fn SetupDiGetClassDevsW(
+        class_guid: *const Guid,
+        enumerator: *const u16,
+        hwnd_parent: *mut c_void,
+        flags: u32,
+    ) -> *mut c_void;
+    fn SetupDiEnumDeviceInfo(
+        dev_info_set: *mut c_void,
+        member_index: u32,
+        dev_info_data: *mut SpDevinfoData,
+    ) -> i32;
+    fn SetupDiGetDeviceInstanceIdW(
+        dev_info_set: *mut c_void,
+        dev_info_data: *mut SpDevinfoData,
+        device_instance_id: *mut u16,
+        device_instance_id_size: u32,
+        required_size: *mut u32,
+    ) -> i32;
+    fn SetupDiDestroyDeviceInfoList(dev_info_set: *mut c_void) -> i32;
+}
+
+/// Penunjuk fungsi ke-`indeks` dari tabel virtual objek COM.
+///
+/// Pemanggil wajib memastikan `objek` menunjuk objek COM yang sah untuk
+/// antarmuka dengan tata letak tabel yang dipakai dan `indeks` ada di dalam
+/// tabel itu.
+unsafe fn slot_vtable(objek: *mut c_void, indeks: usize) -> *const c_void {
+    // SAFETY: objek COM selalu diawali penunjuk ke tabel fungsi virtual.
+    let tabel = unsafe { *objek.cast::<*const *const c_void>() };
+    // SAFETY: `indeks` berada di dalam tabel antarmuka yang diminta pemanggil.
+    unsafe { *tabel.add(indeks) }
+}
+
+/// Satu adaptor grafis menurut DXGI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AdaptorDxgi {
+    nama: String,
+    vendor_id: u32,
+    device_id: u32,
+    memori_video: u64,
+}
+
+/// Daftar adaptor grafis lewat DXGI (`EnumAdapters1` lalu `GetDesc1`).
+///
+/// Keduanya hanya membaca; tidak ada pembuatan device atau swap chain.
+fn adaptor_dxgi() -> Result<Vec<AdaptorDxgi>, Reason> {
+    let mut pabrik: *mut c_void = ptr::null_mut();
+    // SAFETY: `CreateDXGIFactory1` dengan IID tetap dan penunjuk keluaran milik
+    // kita; mengembalikan HRESULT dan objek COM baru bila berhasil.
+    let hr = unsafe { CreateDXGIFactory1(&IID_IDXGIFACTORY1, &mut pabrik) };
+    if hr < 0 || pabrik.is_null() {
+        return Err(alasan(format!(
+            "CreateDXGIFactory1 gagal: {:#010x}",
+            u32::from_ne_bytes(hr.to_ne_bytes())
+        )));
+    }
+
+    let mut hasil = Vec::new();
+    for indeks in 0..64u32 {
+        let mut adaptor: *mut c_void = ptr::null_mut();
+        // SAFETY: `pabrik` adalah IDXGIFactory1 yang sah; slot 12 adalah
+        // `EnumAdapters1(this, UINT, IDXGIAdapter1**)`.
+        let hr = unsafe {
+            let ambil: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+                std::mem::transmute(slot_vtable(pabrik, 12));
+            ambil(pabrik, indeks, &mut adaptor)
+        };
+        if hr != 0 || adaptor.is_null() {
+            // DXGI_ERROR_NOT_FOUND dan galat lain mengakhiri daftar.
+            break;
+        }
+        let mut desc = deskripsi_kosong();
+        // SAFETY: `adaptor` adalah IDXGIAdapter1 yang sah; slot 10 adalah
+        // `GetDesc1(this, DXGI_ADAPTER_DESC1*)` dengan struct sesuai header.
+        let hr = unsafe {
+            let ambil: extern "system" fn(*mut c_void, *mut DeskripsiAdaptor1) -> i32 =
+                std::mem::transmute(slot_vtable(adaptor, 10));
+            ambil(adaptor, &mut desc)
+        };
+        // SAFETY: `adaptor` sah dan hanya dilepas sekali di sini.
+        unsafe {
+            let lepas: extern "system" fn(*mut c_void) -> u32 =
+                std::mem::transmute(slot_vtable(adaptor, 2));
+            lepas(adaptor);
+        }
+        if hr == 0 {
+            // DXGI_ADAPTER_FLAG_SOFTWARE (2): renderer perangkat lunak, bukan GPU.
+            if desc.bendera & 0x2 != 0 {
+                continue;
+            }
+            let akhir = desc
+                .deskripsi
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(desc.deskripsi.len());
+            let nama = String::from_utf16_lossy(desc.deskripsi.get(..akhir).unwrap_or(&[]));
+            hasil.push(AdaptorDxgi {
+                nama: nama.trim().to_string(),
+                vendor_id: desc.vendor_id,
+                device_id: desc.device_id,
+                memori_video: desc.memori_video as u64,
+            });
+        }
+    }
+    // SAFETY: `pabrik` sah dan hanya dilepas sekali di sini.
+    unsafe {
+        let lepas: extern "system" fn(*mut c_void) -> u32 =
+            std::mem::transmute(slot_vtable(pabrik, 2));
+        lepas(pabrik);
+    }
+    Ok(hasil)
+}
+
+/// Data driver grafis dari registry kelas Display untuk satu ID PCI.
+struct InfoDisplay {
+    pembuat: Option<String>,
+    versi: Option<String>,
+}
+
+/// Mencari subkunci kelas Display yang `MatchingDeviceId`-nya cocok `pola`.
+fn info_display_pci(pola: &str) -> Option<InfoDisplay> {
+    let pola_besar = pola.to_uppercase();
+    for anak in reg_subkunci(KELAS_DISPLAY) {
+        let sub = format!("{KELAS_DISPLAY}\\{anak}");
+        let Some(cocok) = reg_teks_sub(&sub, "MatchingDeviceId") else {
+            continue;
+        };
+        if !cocok.to_uppercase().starts_with(&pola_besar) {
+            continue;
+        }
+        return Some(InfoDisplay {
+            pembuat: reg_teks_sub(&sub, "ProviderName"),
+            versi: reg_teks_sub(&sub, "DriverVersion"),
+        });
+    }
+    None
+}
+
+/// Satu adaptor model dari DXGI dan registry kelas Display.
+fn adaptor_dari_dxgi(a: AdaptorDxgi) -> GpuAdapter {
+    let pola = format!("PCI\\VEN_{:04X}&DEV_{:04X}", a.vendor_id, a.device_id);
+    let info = info_display_pci(&pola);
+    let name = if a.nama.trim().is_empty() {
+        Value::absent(alasan("DXGI tidak memberi nama adaptor"))
+    } else {
+        Value::reported(a.nama, sumber("DXGI IDXGIAdapter1::GetDesc1 (Description)"))
+    };
+    let vendor = match info.as_ref().and_then(|i| i.pembuat.clone()) {
+        Some(p) => Value::reported(p, sumber("registry kelas Display ProviderName")),
+        None => Value::absent(alasan(format!(
+            "registry kelas Display tidak memuat ProviderName untuk {pola}"
+        ))),
+    };
+    let vram_bytes = Value::reported(
+        a.memori_video,
+        sumber("DXGI IDXGIAdapter1::GetDesc1 (DedicatedVideoMemory)"),
+    );
+    let driver_version = match info.and_then(|i| i.versi) {
+        Some(v) => Value::reported(v, sumber("registry kelas Display DriverVersion")),
+        None => Value::absent(alasan(format!(
+            "registry kelas Display tidak memuat DriverVersion untuk {pola}"
+        ))),
+    };
+    GpuAdapter {
+        name,
+        vendor,
+        vram_bytes,
+        driver_version,
+    }
+}
+
+/// Bagian GPU: adaptor grafis yang dilaporkan DXGI dan registry kelas Display.
+pub fn adaptor_gpu() -> Result<Vec<GpuAdapter>, Reason> {
+    let daftar = adaptor_dxgi()?;
+    if daftar.is_empty() {
+        return Err(alasan("DXGI tidak melaporkan adaptor grafis"));
+    }
+    Ok(daftar.into_iter().map(adaptor_dari_dxgi).collect())
+}
+
+/// ID instans semua perangkat kelas Monitor yang sedang hadir (SetupAPI).
+fn monitor_hadir() -> Result<Vec<String>, Reason> {
+    const DIGCF_PRESENT: u32 = 0x02;
+    // SAFETY: argumen kelas berisi GUID tetap; enumerator dan induk jendela nol
+    // sah untuk enumerasi global. Hasilnya HDEVINFO yang harus dimusnahkan.
+    let set = unsafe {
+        SetupDiGetClassDevsW(
+            &GUID_KELAS_MONITOR,
+            ptr::null(),
+            ptr::null_mut(),
+            DIGCF_PRESENT,
+        )
+    };
+    if set.is_null() || set as isize == -1 {
+        return Err(alasan(format!(
+            "SetupDiGetClassDevsW gagal: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    let mut hasil = Vec::new();
+    for indeks in 0..256u32 {
+        let mut data = SpDevinfoData {
+            cb_size: u32::try_from(std::mem::size_of::<SpDevinfoData>()).unwrap_or(0),
+            class_guid: Guid::kosong(),
+            dev_inst: 0,
+            reserved: 0,
+        };
+        // SAFETY: `set` sah; `data` milik kita dengan `cb_size` benar.
+        let ok = unsafe { SetupDiEnumDeviceInfo(set, indeks, &mut data) };
+        if ok == 0 {
+            break;
+        }
+        let mut buf = [0u16; 512];
+        let mut perlu: u32 = 0;
+        // SAFETY: buffer 512 u16 dan ukurannya dikirim benar; `perlu` milik kita.
+        let ok = unsafe {
+            SetupDiGetDeviceInstanceIdW(set, &mut data, buf.as_mut_ptr(), 512, &mut perlu)
+        };
+        if ok == 0 || perlu == 0 {
+            continue;
+        }
+        let ukuran = usize::try_from(perlu).unwrap_or(0).min(buf.len());
+        let akhir = buf
+            .get(..ukuran)
+            .and_then(|s| s.iter().position(|c| *c == 0))
+            .unwrap_or(ukuran);
+        hasil.push(String::from_utf16_lossy(buf.get(..akhir).unwrap_or(&[])));
+    }
+    // SAFETY: `set` dibuat di sini dan belum dimusnahkan.
+    unsafe {
+        SetupDiDestroyDeviceInfoList(set);
+    }
+    Ok(hasil)
+}
+
+/// EDID semua monitor yang sedang hadir, dibaca dari registry Device Parameters.
+///
+/// ID instans hanya dipakai untuk mencari kuncinya dan tidak dimasukkan ke
+/// alasan atau data.
+pub fn monitor_edid() -> Result<Vec<MentahEdid>, Reason> {
+    let mut instans = monitor_hadir()?;
+    instans.sort();
+    let mut hasil = Vec::new();
+    for id in instans {
+        let sub = format!("{AWALAN_ENUM}{id}\\Device Parameters");
+        match reg_nilai_sub(&sub, "EDID") {
+            Some((_, isi)) if !isi.is_empty() => hasil.push(MentahEdid::Ada(isi)),
+            _ => hasil.push(MentahEdid::Gagal(
+                "nilai EDID tidak ada di registry Device Parameters monitor".to_string(),
+            )),
+        }
+    }
+    Ok(hasil)
 }
 
 #[cfg(test)]

@@ -1,12 +1,16 @@
 //! Sumber data Linux: tabel SMBIOS dari sysfs, total RAM dari `/proc/meminfo`,
-//! dan bagian sistem operasi dari `/etc/os-release` serta `/proc/sys`.
+//! bagian sistem operasi dari `/etc/os-release` serta `/proc/sys`, dan GPU
+//! serta EDID monitor dari sysfs DRM (`/sys/class/drm`).
 //!
 //! Membaca tabel DMI di `/sys/firmware/dmi/tables/DMI` membutuhkan hak
 //! administrator; probe yang membutuhkannya menandai `butuh_admin()` sehingga
 //! pemeriksaan hak dilakukan sekali di penjalan probe (`Probe::butuh_admin`).
 
-use cadiag_model::{Os, Reason, Value};
+use std::path::{Path, PathBuf};
 
+use cadiag_model::{GpuAdapter, Os, Reason, Value};
+
+use crate::gpu::MentahEdid;
 use crate::nilai::{alasan, sumber};
 
 /// Berkas tabel struktur SMBIOS di sysfs (tanpa kepala).
@@ -17,6 +21,8 @@ pub const BERKAS_ENTRY: &str = "/sys/firmware/dmi/tables/smbios_entry_point";
 pub const BERKAS_MEMINFO: &str = "/proc/meminfo";
 /// Sumber total RAM.
 pub const SUMBER_MEMORI_TOTAL: &str = "/proc/meminfo MemTotal";
+/// Folder sysfs DRM.
+pub const FOLDER_DRM: &str = "/sys/class/drm";
 
 /// Tabel `RawSMBIOSData` yang disusun dari sysfs: kepala 8 bita buatan lalu
 /// tabel DMI apa adanya. Kepala diperlukan agar bentuknya sama dengan Windows.
@@ -120,6 +126,150 @@ pub fn sistem_operasi() -> Os {
             "Linux tidak melaporkan tanggal pemasangan secara baku",
         )),
     }
+}
+
+/// Isi berkas sysfs sebagai teks tanpa spasi tepi.
+fn baca_teks(path: &Path) -> Option<String> {
+    let teks = std::fs::read_to_string(path).ok()?;
+    let teks = teks.trim().to_string();
+    (!teks.is_empty()).then_some(teks)
+}
+
+/// Semua entri `/sys/class/drm` yang namanya berawalan `card`, terurut.
+///
+/// Nama tanpa tanda hubung adalah kartu (`card0`); nama bertanda hubung
+/// adalah konektor (`card0-eDP-1`).
+fn daftar_drm() -> Result<Vec<(String, PathBuf)>, Reason> {
+    let entri = std::fs::read_dir(FOLDER_DRM)
+        .map_err(|e| alasan(format!("{FOLDER_DRM} tidak terbaca: {e}")))?;
+    let mut hasil: Vec<(String, PathBuf)> = entri
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let nama = e.file_name().to_string_lossy().to_string();
+            nama.starts_with("card").then_some((nama, e.path()))
+        })
+        .collect();
+    hasil.sort();
+    Ok(hasil)
+}
+
+/// Nama pembuat GPU menurut ID vendor PCI yang lazim.
+fn nama_vendor_pci(id: &str) -> Option<&'static str> {
+    match id.trim().to_ascii_lowercase().as_str() {
+        "0x8086" => Some("Intel"),
+        "0x10de" => Some("NVIDIA"),
+        "0x1002" => Some("AMD"),
+        "0x102b" => Some("Matrox"),
+        "0x1a03" => Some("ASPEED"),
+        "0x5143" => Some("Qualcomm"),
+        "0x15ad" => Some("VMware"),
+        "0x1234" => Some("QEMU"),
+        _ => None,
+    }
+}
+
+/// Nama driver dari baris `DRIVER=` di berkas `uevent`.
+fn driver_dari_uevent(teks: &str) -> Option<String> {
+    teks.lines()
+        .find_map(|b| b.strip_prefix("DRIVER="))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Bagian GPU Linux: satu adaptor per kartu DRM di `/sys/class/drm`.
+///
+/// sysfs tidak memuat nama pemasaran adaptor; nama hanya terisi bila driver
+/// menyediakan berkas `product_name`. Tidak ada panggilan ke program luar.
+pub fn adaptor_gpu() -> Result<Vec<GpuAdapter>, Reason> {
+    let semua = daftar_drm()?;
+    let kartu: Vec<&(String, PathBuf)> = semua.iter().filter(|(n, _)| !n.contains('-')).collect();
+    if kartu.is_empty() {
+        return Err(alasan(format!("tidak ada kartu DRM di {FOLDER_DRM}")));
+    }
+    let mut hasil = Vec::new();
+    for (nama, path) in kartu {
+        let perangkat = path.join("device");
+        let vendor = baca_teks(&perangkat.join("vendor"));
+        let device = baca_teks(&perangkat.join("device"));
+        let pci_id = match (&vendor, &device) {
+            (Some(v), Some(d)) => format!("{v}:{d}"),
+            _ => "tidak diketahui".to_string(),
+        };
+        let name = match baca_teks(&perangkat.join("product_name")) {
+            Some(n) => Value::reported(n, sumber("sysfs DRM device/product_name")),
+            None => Value::absent(alasan(format!(
+                "sysfs DRM tidak menyediakan nama adaptor untuk {nama} (PCI {pci_id})"
+            ))),
+        };
+        let vendor_val = match &vendor {
+            Some(id) => match nama_vendor_pci(id) {
+                Some(v) => Value::reported(
+                    v.to_string(),
+                    sumber("sysfs DRM vendor + tabel ID vendor PCI bawaan"),
+                ),
+                None => Value::absent(alasan(format!(
+                    "ID vendor PCI {id} tidak ada di tabel vendor bawaan"
+                ))),
+            },
+            None => Value::absent(alasan("berkas vendor PCI tidak terbaca di sysfs DRM")),
+        };
+        let vram_bytes = match baca_teks(&perangkat.join("mem_info_vram_total"))
+            .and_then(|t| t.parse::<u64>().ok())
+        {
+            Some(b) => Value::reported(b, sumber("sysfs DRM mem_info_vram_total")),
+            None => Value::absent(alasan(
+                "sysfs DRM tidak menyediakan mem_info_vram_total untuk driver ini",
+            )),
+        };
+        let versi_driver = match baca_teks(&perangkat.join("uevent"))
+            .as_deref()
+            .and_then(driver_dari_uevent)
+        {
+            Some(driver) => match baca_teks(Path::new(&format!("/sys/module/{driver}/version"))) {
+                Some(v) => {
+                    Value::reported(v, sumber(format!("sysfs /sys/module/{driver}/version")))
+                }
+                None => Value::absent(alasan(format!(
+                    "modul driver {driver} tidak melaporkan berkas version"
+                ))),
+            },
+            None => Value::absent(alasan("driver GPU tidak disebut di sysfs uevent")),
+        };
+        hasil.push(GpuAdapter {
+            name,
+            vendor: vendor_val,
+            vram_bytes,
+            driver_version: versi_driver,
+        });
+    }
+    Ok(hasil)
+}
+
+/// EDID monitor Linux: semua konektor DRM berstatus `connected`.
+pub fn monitor_edid() -> Result<Vec<MentahEdid>, Reason> {
+    let semua = daftar_drm()?;
+    let konektor: Vec<&(String, PathBuf)> = semua.iter().filter(|(n, _)| n.contains('-')).collect();
+    if konektor.is_empty() {
+        return Err(alasan(format!("tidak ada konektor DRM di {FOLDER_DRM}")));
+    }
+    let mut hasil = Vec::new();
+    for (nama, path) in konektor {
+        let status = baca_teks(&path.join("status")).unwrap_or_default();
+        if status != "connected" {
+            continue;
+        }
+        let label = nama
+            .split_once('-')
+            .map(|(_, sisa)| sisa.to_string())
+            .unwrap_or_else(|| nama.clone());
+        match std::fs::read(path.join("edid")) {
+            Ok(isi) if !isi.is_empty() => hasil.push(MentahEdid::Ada(isi)),
+            _ => hasil.push(MentahEdid::Gagal(format!(
+                "berkas edid konektor {label} tidak terbaca atau kosong"
+            ))),
+        }
+    }
+    Ok(hasil)
 }
 
 #[cfg(test)]

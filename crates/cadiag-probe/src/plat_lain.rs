@@ -2,8 +2,9 @@
 //!
 //! Semua fungsi mengembalikan alasan yang jelas; tidak ada nilai karangan.
 
-use cadiag_model::{Os, Reason, Value};
+use cadiag_model::{GpuAdapter, Os, Reason, Value};
 
+use crate::gpu::MentahEdid;
 use crate::nilai::alasan;
 
 /// Sumber total RAM (tidak ada di platform ini).
@@ -29,4 +30,14 @@ pub fn sistem_operasi() -> Os {
         architecture: Value::absent(alasan.clone()),
         installed_at: Value::absent(alasan),
     }
+}
+
+/// GPU tidak tersedia di platform ini.
+pub fn adaptor_gpu() -> Result<Vec<GpuAdapter>, Reason> {
+    Err(alasan("GPU belum didukung di platform ini"))
+}
+
+/// EDID monitor tidak tersedia di platform ini.
+pub fn monitor_edid() -> Result<Vec<MentahEdid>, Reason> {
+    Err(alasan("EDID monitor belum didukung di platform ini"))
 }

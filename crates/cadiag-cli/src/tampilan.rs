@@ -1,4 +1,4 @@
-//! Keluaran manusia untuk perintah data `cpu`, `ram`, dan `summary`.
+//! Keluaran manusia untuk perintah data `cpu`, `ram`, `gpu`, dan `summary`.
 //!
 //! Semua label tersedia dalam Bahasa Indonesia dan Inggris. Nilai yang tidak
 //! tersedia selalu ditulis bersama alasannya; nilai yang terbaca ditulis
@@ -6,7 +6,9 @@
 
 use std::fmt;
 
-use cadiag_model::{Board, Cpu, MemorySlot, Os, Quality, Ram, Section, Value};
+use cadiag_model::{
+    Board, Cpu, Gpu, GpuAdapter, MemorySlot, Monitor, Os, Quality, Ram, Section, Value,
+};
 use cadiag_rules::{Bahasa, Teks};
 
 /// Label dua bahasa.
@@ -245,6 +247,85 @@ pub fn ram_manusia(ram: &Ram, versi: &str, bahasa: Bahasa) -> String {
     t
 }
 
+/// Satu baris adaptor grafis.
+fn adaptor_manusia(a: &GpuAdapter, nomor: usize, bahasa: Bahasa) -> String {
+    format!(
+        "  {nomor}. {} | {}: {} | {}: {} | {}: {}",
+        ringkas(&a.name, bahasa),
+        l(bahasa, "Pembuat", "Vendor"),
+        nilai(&a.vendor, bahasa),
+        l(bahasa, "VRAM", "VRAM"),
+        nilai_byte(&a.vram_bytes, bahasa),
+        l(bahasa, "Driver", "Driver"),
+        nilai(&a.driver_version, bahasa),
+    )
+}
+
+/// Satu baris monitor: nama, resolusi, diagonal, dan klaim gamut.
+fn monitor_manusia(m: &Monitor, nomor: usize, bahasa: Bahasa) -> String {
+    let resolusi = match (&m.resolution_x, &m.resolution_y) {
+        (Value::Present { value: x, .. }, Value::Present { value: y, .. }) => format!("{x}x{y}"),
+        (Value::Absent { reason }, _) => tidak_tersedia(reason.as_str(), bahasa),
+        (_, Value::Absent { reason }) => tidak_tersedia(reason.as_str(), bahasa),
+    };
+    format!(
+        "  {nomor}. {} | {}: {resolusi} | {}: {} | {}: {}",
+        ringkas(&m.name, bahasa),
+        l(bahasa, "Resolusi", "Resolution"),
+        l(bahasa, "Diagonal", "Diagonal"),
+        nilai_satuan(&m.diagonal_mm, " mm", bahasa),
+        l(bahasa, "Klaim gamut", "Gamut claim"),
+        nilai(&m.gamut_claim, bahasa),
+    )
+}
+
+/// Keluaran manusia untuk `cadiag gpu`.
+pub fn gpu_manusia(gpu: &Gpu, versi: &str, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("CADiag {versi} - gpu\n"));
+    match &gpu.adapters {
+        Value::Present { value, .. } => {
+            t.push_str(&format!(
+                "{} ({}):\n",
+                l(bahasa, "Adaptor grafis", "Graphics adapters"),
+                value.len()
+            ));
+            for (i, a) in value.iter().enumerate() {
+                t.push_str(&adaptor_manusia(a, i + 1, bahasa));
+                t.push('\n');
+            }
+        }
+        Value::Absent { reason } => {
+            t.push_str(&format!(
+                "{}: {}\n",
+                l(bahasa, "Adaptor grafis", "Graphics adapters"),
+                tidak_tersedia(reason.as_str(), bahasa)
+            ));
+        }
+    }
+    match &gpu.monitors {
+        Value::Present { value, .. } => {
+            t.push_str(&format!(
+                "{} ({}):\n",
+                l(bahasa, "Monitor", "Monitors"),
+                value.len()
+            ));
+            for (i, m) in value.iter().enumerate() {
+                t.push_str(&monitor_manusia(m, i + 1, bahasa));
+                t.push('\n');
+            }
+        }
+        Value::Absent { reason } => {
+            t.push_str(&format!(
+                "{}: {}\n",
+                l(bahasa, "Monitor", "Monitors"),
+                tidak_tersedia(reason.as_str(), bahasa)
+            ));
+        }
+    }
+    t
+}
+
 /// Baris papan dan BIOS untuk ringkasan.
 fn papan_baris(board: &Board, bahasa: Bahasa) -> Vec<String> {
     let papan = format!(
@@ -291,6 +372,28 @@ fn ram_baris(ram: &Ram, bahasa: Bahasa) -> String {
     )
 }
 
+/// Baris GPU untuk ringkasan.
+fn gpu_baris(gpu: &Gpu, bahasa: Bahasa) -> String {
+    let adaptor = match &gpu.adapters {
+        Value::Present { value, .. } => match value.first() {
+            Some(a) => format!(
+                "{} ({})",
+                ringkas(&a.name, bahasa),
+                nilai_byte(&a.vram_bytes, bahasa)
+            ),
+            None => tidak_tersedia("daftar adaptor kosong", bahasa),
+        },
+        Value::Absent { reason } => tidak_tersedia(reason.as_str(), bahasa),
+    };
+    let monitor = match &gpu.monitors {
+        Value::Present { value, .. } => {
+            format!("{} {}", value.len(), l(bahasa, "monitor", "monitors"))
+        }
+        Value::Absent { reason } => tidak_tersedia(reason.as_str(), bahasa),
+    };
+    format!("GPU: {adaptor}; {monitor}")
+}
+
 /// Baris OS untuk ringkasan.
 fn os_baris(os: &Os, bahasa: Bahasa) -> String {
     format!(
@@ -320,6 +423,7 @@ pub fn ringkasan_manusia(
     cpu: &Section<Cpu>,
     ram: &Section<Ram>,
     board: &Section<Board>,
+    gpu: &Section<Gpu>,
     os: &Section<Os>,
     versi: &str,
     bahasa: Bahasa,
@@ -345,6 +449,8 @@ pub fn ringkasan_manusia(
             ));
         }
     }
+    t.push_str(&bagian_atau_alasan(gpu, |g| gpu_baris(g, bahasa), bahasa));
+    t.push('\n');
     t.push_str(&bagian_atau_alasan(os, |o| os_baris(o, bahasa), bahasa));
     t.push('\n');
     t
@@ -387,6 +493,43 @@ mod tests {
         assert_eq!(byte_manusia(1536 * 1024 * 1024), "1.5 GiB");
         assert_eq!(byte_manusia(512), "512 B");
         assert_eq!(byte_manusia(0), "0 B");
+    }
+
+    #[test]
+    fn gpu_manusia_menyebut_adaptor_dan_monitor() {
+        let gpu = Gpu {
+            adapters: Value::reported(
+                vec![GpuAdapter {
+                    name: Value::reported("Contoh GPU".to_string(), sumber()),
+                    vendor: Value::reported("Pembuat GPU".to_string(), sumber()),
+                    vram_bytes: Value::reported(128 * 1024 * 1024, sumber()),
+                    driver_version: Value::reported("1.2.3.4".to_string(), sumber()),
+                }],
+                sumber(),
+            ),
+            monitors: Value::reported(
+                vec![Monitor {
+                    name: Value::reported("CONTOH 24".to_string(), sumber()),
+                    resolution_x: Value::reported(1920, sumber()),
+                    resolution_y: Value::reported(1080, sumber()),
+                    diagonal_mm: Value::reported(609, sumber()),
+                    gamut_claim: Value::reported("sRGB".to_string(), sumber()),
+                }],
+                sumber(),
+            ),
+        };
+        let id = gpu_manusia(&gpu, "0.1.0", Bahasa::Indonesia);
+        assert!(id.contains("Adaptor grafis (1):"));
+        assert!(id.contains("Contoh GPU | Pembuat: Pembuat GPU (dilaporkan)"));
+        assert!(id.contains("VRAM: 134217728 byte (128 MiB) (dilaporkan)"));
+        assert!(id.contains("Driver: 1.2.3.4 (dilaporkan)"));
+        assert!(id.contains("Monitor (1):"));
+        assert!(id.contains("CONTOH 24 | Resolusi: 1920x1080 | Diagonal: 609 mm (dilaporkan)"));
+        assert!(id.contains("Klaim gamut: sRGB (dilaporkan)"));
+        let en = gpu_manusia(&gpu, "0.1.0", Bahasa::Inggris);
+        assert!(en.contains("Graphics adapters (1):"));
+        assert!(en.contains("Resolution: 1920x1080"));
+        assert!(en.contains("Gamut claim: sRGB (reported)"));
     }
 
     #[test]
