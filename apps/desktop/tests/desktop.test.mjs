@@ -95,6 +95,36 @@ test('halaman desktop menyediakan tab tes perangkat dengan adaptor audio', () =>
   assert.match(page, /view === 'tests'/);
 });
 
+test('layar informasi memakai ringkasan, sensor langsung, dan perintah sensor_langsung', () => {
+  const page = read(join(desktop, 'src/routes/+page.svelte'));
+  assert.match(page, /fetchLiveSensors/);
+  assert.match(page, /sensorAdaptor/);
+  assert.match(page, /sensorAdapter=\{sensorAdaptor\}/);
+  const client = read(join(desktop, 'src/lib/desktop.ts'));
+  assert.match(client, /invoke<HasilSensorLangsung>\('sensor_langsung'\)/);
+  const lib = read(join(desktop, 'src-tauri/src/lib.rs'));
+  assert.match(lib, /async fn sensor_langsung\(\)/);
+  assert.match(lib, /generate_handler!\[[\s\S]*sensor_langsung/);
+  const cargo = read(join(desktop, 'src-tauri/Cargo.toml'));
+  assert.match(cargo, /cadiag-sensors = \{ path = "\.\.\/\.\.\/\.\.\/crates\/cadiag-sensors" \}/);
+
+  const dashboard = read(join(root, 'packages/ui/src/lib/DiagnosticDashboard.svelte'));
+  assert.match(dashboard, /SummaryCard/);
+  assert.match(dashboard, /LiveSensors/);
+  assert.match(dashboard, /describeSummary/);
+
+  const summary = read(join(root, 'packages/ui/src/lib/SummaryCard.svelte'));
+  assert.match(summary, /from '@cecepazhar\/caui'/);
+  assert.match(summary, /ValueView/);
+  const live = read(join(root, 'packages/ui/src/lib/LiveSensors.svelte'));
+  assert.match(live, /from '@cecepazhar\/caui'/);
+  assert.match(live, /describeSensorSection/);
+  assert.match(live, /setTimeout/);
+  for (const text of [summary, live, dashboard]) {
+    assert.doesNotMatch(text, /Contoh CPU|ContohVendor|mock|dummy|fixture/i);
+  }
+});
+
 test('tidak ada data tiruan di layar desktop', () => {
   const page = read(join(desktop, 'src/routes/+page.svelte'));
   const dashboard = read(join(root, 'packages/ui/src/lib/DiagnosticDashboard.svelte'));

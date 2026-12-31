@@ -3,6 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import type {
   DiagnosticResult,
   HasilAudioJs,
+  HasilSensorLangsung,
   KetersediaanAudio,
   LayarMonitor,
   PermintaanAudio,
@@ -17,6 +18,11 @@ export function isTauri(): boolean {
 /** Ambil snapshot nyata dari perintah Rust `snapshot`. */
 export async function fetchSnapshot(): Promise<DiagnosticResult> {
   return invoke<DiagnosticResult>('snapshot');
+}
+
+/** Baca sensor langsung dari perintah Rust `sensor_langsung` (hanya baca). */
+export async function fetchLiveSensors(): Promise<HasilSensorLangsung> {
+  return invoke<HasilSensorLangsung>('sensor_langsung');
 }
 
 function bungkusGalat(error: unknown): unknown {

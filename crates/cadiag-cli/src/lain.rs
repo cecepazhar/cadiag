@@ -5,8 +5,7 @@
 //! - `agent` mengenali ketiga subperintah, tetapi runtime agen belum ada di
 //!   CORE (tugas agen menyusul); perintah berhenti dengan pesan jujur dan
 //!   tidak mengubah apa pun.
-//! - `tui` membutuhkan crate CATUI yang belum tersedia di build ini (CD-024);
-//!   perintah berhenti dengan pesan jujur dan kode keluar 10.
+//! - `tui` sudah dipindah ke [`crate::tui`] sejak CD-024 (CATUI).
 
 use std::io::Write;
 
@@ -111,45 +110,22 @@ pub fn jalankan_agen(
     let pesan = match aksi {
         Agen::Enroll => l(
             bahasa,
-            "pendaftaran agen belum tersedia: runtime agen belum ada di build CORE ini; tidak ada yang diubah",
-            "agent enrolment is not available: the agent runtime is not in this CORE build yet; nothing was changed",
+            "CLI pendaftaran agen belum tersambung ke crate cadiag-agent; tidak ada yang diubah",
+            "agent enrolment CLI is not connected to the cadiag-agent crate yet; nothing was changed",
         ),
         Agen::Status => l(
             bahasa,
-            "status agen tidak tersedia: runtime agen belum ada di build CORE ini",
-            "agent status is unavailable: the agent runtime is not in this CORE build yet",
+            "CLI status agen belum tersambung ke crate cadiag-agent",
+            "agent status CLI is not connected to the cadiag-agent crate yet",
         ),
         Agen::Run => l(
             bahasa,
-            "agen tidak dijalankan: runtime agen belum ada di build CORE ini",
-            "agent not started: the agent runtime is not in this CORE build yet",
+            "agen belum dijalankan lewat CLI: crate cadiag-agent tersedia tetapi sambungan CLI/service belum dibuat",
+            "agent was not started from the CLI: the cadiag-agent crate exists but CLI/service wiring is not connected yet",
         ),
     };
     galat(
         &perintah,
-        KodeKeluar::GalatProgram,
-        pesan,
-        bahasa,
-        json,
-        out,
-        err,
-    )
-}
-
-/// Menjalankan `cadiag tui`.
-pub fn jalankan_tui(
-    bahasa: Bahasa,
-    json: bool,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> KodeKeluar {
-    let pesan = l(
-        bahasa,
-        "TUI membutuhkan crate catui yang belum tersedia untuk build ini (CD-024); antarmuka tidak dibuka",
-        "the TUI needs the catui crate, which is not available in this build yet (CD-024); no interface was opened",
-    );
-    galat(
-        "tui",
         KodeKeluar::GalatProgram,
         pesan,
         bahasa,

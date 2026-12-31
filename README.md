@@ -71,6 +71,24 @@ bagian 3. Pesan adalah JSON terkompresi zlib di dalam bingkai 10 bita:
   Inggris (`pesan_en`). Tidak ada `unwrap`, `expect`, indexing tanpa pemeriksaan,
   atau `unsafe`. Uji `fuzz` singkat memberi 4.000 masukan bita acak, 3.000 mutasi
   bingkai sah, dan 2.000 mutasi JSON tanpa panic.
+- Token pendaftaran server (`TokenServer`) berbentuk
+  `cad1.<sidik jari 64 hex>.<rahasia 16-128 hex>.<host:port>` sehingga agen bisa
+  mencocokkan sidik jari TLS sebelum mengirim pesan. Bytes yang ditandatangani
+  agen pada `auth` adalah `cadiag-auth-v1\0` + nonce 32 bita + sidik jari server
+  32 bita + ID agen 16 bita (`pesan_autentikasi`).
+
+### Crate agen (`cadiag-agent`)
+
+`crates/cadiag-agent` berisi runtime agen tingkat pustaka: pasangan kunci
+Ed25519 (`IdentitasAgen`, kunci privat tidak pernah keluar), pin sidik jari
+sertifikat TLS dengan verifier rustls sendiri (`pin_cocok`, `KlienAgen`),
+pendaftaran token + tantangan + sesi, antrean keluar 24 jam/50 MB dengan ID
+unik (`Antrean`), jeda sambung membesar maksimal 5 menit (`JedaSambung`), dan
+penyaring perintah tertutup (`perintah_dari_bingkai_server`) yang menolak
+perintah asing walau datang dari server bersertifikat sah. Transport tahap ini
+adalah HTTPS request/response berbingkai CDGP di atas TLS (semua sambungan
+dimulai agen, tanpa port masuk); upgrade WebSocket (WSS) belum diuji. CLI
+`cadiag agent` belum disambungkan ke crate ini.
 
 ```rust
 use cadiag_proto::{IdPesan, IsiPesan, Perintah, Pesan};
@@ -750,6 +768,8 @@ ACPI lewat PDH dan suhu GPU NVIDIA lewat NVML; kipas, tegangan, throttling,
 dan GPU AMD/Intel `tidak tersedia` dengan alasan. Sejak CD-023 `storage`
 membaca disk lewat `ca-storage` (probe `ProbeStorage` terdaftar di
 `probe_tahap2()`), `test cpu`, `test audio`, `inspect`, dan `license` berjalan.
+Sejak CD-024 `tui` berjalan dengan CATUI yang dikunci ke satu commit
+(`rev 7baac8da9e05dce9b05c5b322ee33a37437aeaf2` di Cargo.toml dan Cargo.lock).
 Perintah paket Pro (`report`, `history`, `crash`, `verify-hw`, `ai`, `test
 ram`, `test speed`) tetap keluar 4.
 
@@ -768,6 +788,8 @@ cargo run -p cadiag-cli -- test audio            # hanya rencana, tanpa suara
 cargo run -p cadiag-cli -- test audio --play --mode left
 cargo run -p cadiag-cli -- inspect --json
 cargo run -p cadiag-cli -- license
+cargo run -p cadiag-cli -- tui                   # layar penuh (butuh terminal)
+cargo run -p cadiag-cli -- tui --json --width 80 --height 24
 ```
 
 - **`doctor`** menjalankan probe yang terpasang lalu melaporkan tiap bagian
@@ -801,9 +823,23 @@ cargo run -p cadiag-cli -- license
   dan belum ada lisensi Pro (build terbuka tidak memuat pemeriksaan lisensi
   Pro). Ia keluar 0 sebagai perintah informasi; perintah Pro tetap keluar 4.
   JSON: `cadiag.license/1`.
+- **`tui`** membuka TUI CATUI (FR-52) dengan empat layar: ringkasan, sensor,
+  disk, dan temuan (04-Keputusan B3). Isinya snapshot dan penilaian yang sama
+  dengan `inspect`; nilai yang tidak terbaca ditulis "tidak tersedia" beserta
+  alasannya. Tombol `1`–`4`, Tab/Shift+Tab mengganti layar, `↑/↓`/`j`/`k`/PgUp/
+  PgDn menggulir, `q`/Esc/Ctrl+C keluar. Terminal dipulihkan lewat Drop guard
+  dan panic hook `catui::terminal::TerminalSession`. Tanpa `--json` di luar
+  terminal, perintah berhenti dengan kode 10 dan pesan jujur agar otomasi tidak
+  menggantung. Dengan `--json` keempat layar dirender offscreen ke buffer
+  80×24/120×40 (`--width`, `--height`) tanpa TTY dan keluar sebagai
+  `cadiag.tui/1` (`screens.ringkasan|sensor|disk|temuan` berupa daftar baris).
+- **`agent enroll|status|run`** dikenali dan menghasilkan pesan dua bahasa yang
+  jujur dengan kode 10: runtime agen belum ada di CORE. Tidak ada perubahan
+  yang dilakukan.
 - **`agent enroll|status|run`** dan **`tui`** dikenali dan menghasilkan pesan
-  dua bahasa yang jujur dengan kode 10: runtime agen belum ada di CORE, dan
-  TUI menunggu crate `catui` (CD-024). Tidak ada perubahan yang dilakukan.
+  dua bahasa yang jujur dengan kode 10: crate `cadiag-agent` sudah ada, tetapi
+  perintah CLI/service belum disambungkan ke crate itu; TUI menunggu crate
+  `catui` (CD-024). Tidak ada perubahan yang dilakukan.
 - Pada keluaran manusia, setiap nilai ditulis bersama mutunya (`terukur`,
   `dilaporkan`, `perkiraan`) dan nilai yang tidak tersedia disertai alasannya.
 - **`--json`** berlaku untuk semua perintah dan boleh diletakkan sebelum atau
@@ -825,7 +861,8 @@ cargo run -p cadiag-cli -- license
   bila berhenti karena suhu/sensor hilang atau mencatat throttling, selain itu
   0. `test audio` keluar 1 bila perangkat tidak tersedia, 0 bila selesai atau
   dibatalkan. `inspect` mengikuti nilai kesehatan aturan (`A`→0, `B`/`?`→1,
-  `C`/`D`→2, kegagalan hak→3). `tui` dan `agent` yang belum tersedia keluar 10.
+  `C`/`D`→2, kegagalan hak→3). `tui` mengikuti aturan yang sama; `tui` tanpa
+  `--json` di luar terminal dan `agent` yang belum tersedia keluar 10.
   `?` (data utama kurang) dipetakan ke 1, bukan 0.
 
 ## Mesin audio (cadiag-tests)
@@ -884,14 +921,11 @@ Tahap 3 menambah `packages/ui` dan `apps/desktop` (FR-50, 02-Arsitektur bagian 2
   pada paket rilis 1.0.0.
 - Kerangka Tauri hanya memasang izin jendela yang dipakai bilah judul frameless:
   `allow-start-dragging`, `allow-minimize`, `allow-toggle-maximize`,
-  `allow-close`, `allow-is-maximized`. Tidak ada plugin Tauri. Pada CD-025
-  satu-satunya perintah adalah `snapshot` (menjalankan `cadiag-engine` dengan
-  `probe_tahap2()` dan `cadiag-rules`, lalu mengembalikan snapshot nyata +
-  penilaian); CD-027 menambah perintah tes layar.
   `allow-close`, `allow-is-maximized`. Tidak ada plugin Tauri. Perintah
   `snapshot` menjalankan `cadiag-engine` dengan `probe_tahap2()` dan
-  `cadiag-rules`, lalu mengembalikan snapshot nyata + penilaian; perintah audio
-  ditambahkan di CD-028 (lihat bagian berikut).
+  `cadiag-rules`, lalu mengembalikan snapshot nyata + penilaian; perintah tes
+  layar ditambahkan di CD-027, perintah audio di CD-028, dan perintah sensor
+  langsung di CD-026 (lihat bagian berikut).
 - `apps/desktop/src-tauri` adalah ruang kerja Cargo sendiri (bukan anggota ruang
   kerja akar) agar dependensi GUI tidak memengaruhi penerbitan crate. Perintah
   pemeriksaannya memakai `--manifest-path apps/desktop/src-tauri/Cargo.toml`.
@@ -1012,6 +1046,56 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 Tidak ada dependensi npm/crate pihak ketiga baru: desktop menambah dependensi
 path `cadiag-tests` (mesin audio sudah memakai `cpal` yang tercatat).
+
+## Layar informasi desktop (CD-026)
+
+Tahap 3 melengkapi layar informasi FR-01 sampai FR-09 dan FR-16 di aplikasi
+desktop. Semua nilai berasal dari snapshot nyata Rust; tidak ada data tiruan.
+
+| Bagian | Isi |
+|---|---|
+| `packages/ui/src/lib/SummaryCard.svelte` | Ringkasan sistem (FR-01): CPU, RAM, board, BIOS, GPU, disk, jaringan, OS; tiap nilai membawa sumber, mutu, dan alasan bila kosong |
+| `packages/ui/src/lib/LiveSensors.svelte` | Panel sensor langsung: membaca perintah `sensor_langsung`, menyegarkan otomatis tiap 5 detik, tombol baca sekarang/jeda, menampilkan waktu baca, sumber, mutu, dan alasan sensor yang tidak tersedia |
+| `packages/ui/src/lib/DiagnosticDashboard.svelte` | Menyusun ringkasan, penilaian + temuan, sensor langsung, metadata snapshot, dan seluruh bagian (cpu, ram, board, gpu, storage, battery, ports, sensors, software, os, crash) |
+| `packages/ui/src/lib/snapshot-view.ts` | `describeSummary` dan `describeSensorSection` murni; nilai/section kosong selalu membawa alasan, bagian tanpa probe menjadi "belum ada pembaca" |
+| `packages/ui/src/lib/types.ts`, `index.ts` | Tipe `HasilSensorLangsung`, `SensorAdapter`, ekspor komponen baru |
+| `apps/desktop/src-tauri/src/lib.rs` | Perintah Tauri `sensor_langsung` (async, `spawn_blocking`) yang memanggil `cadiag_sensors::baca()` hanya-baca; jawaban `{ taken_at, sensors }` atau alasan tidak tersedia |
+| `apps/desktop/src/lib/desktop.ts`, `src/routes/+page.svelte` | `fetchLiveSensors` memanggil `sensor_langsung`; adaptor sensor diteruskan ke dasbor |
+| `packages/ui/tests/ui.test.mjs`, `apps/desktop/tests/desktop.test.mjs` | Uji ringkasan (sumber/mutu/alasan), sensor langsung, bagian tanpa pembaca, pendaftaran perintah Rust, dan tidak ada data tiruan |
+
+- **Sumber, mutu, alasan.** Setiap baris nilai memakai `ValueView`: nilai
+  terbaca menampilkan lencana mutu (`terukur`, `dilaporkan`, `perkiraan`) dan
+  teks sumber; nilai kosong menampilkan "tidak tersedia" beserta alasannya.
+  Bagian yang belum punya probe (misalnya `crash` dan `storage` pada rantai
+  probe tahap 2 saat ini) menampilkan "belum ada pembaca" dengan alasannya,
+  bukan nol atau daftar kosong palsu.
+- **Sensor langsung hanya-baca.** `sensor_langsung` memakai crate
+  `cadiag-sensors` yang sama dengan probe snapshot; tanpa driver bawaan,
+  PawnIO tetap opsional. Tidak ada jalur tulis. Sensor yang tidak tersedia
+  (kipas, tegangan, throttling di Windows tanpa PawnIO) membawa alasan dan
+  tautan resmi PawnIO.
+- **Temuan penilaian.** Kartu `HealthCard` menampilkan nilai A–D/?,
+  versi aturan, tiap temuan dengan nilai sumber (mutu, sumber, jalur), saran, dan
+  kekosongan data yang belum bisa dinilai.
+- **Dua bahasa dan tema.** Seluruh label/tombol dua bahasa (ID/EN); teks
+  alasan/sumber dari model Rust tetap teks bebas dari probe (keputusan CD-002)
+  dan akan diterjemahkan di lapisan tampil pada tugas terjemahan berikutnya.
+  Tema CAUI gelap/terang berganti lewat tombol tema.
+- **Tidak ada dependensi baru.** `cadiag-sensors` adalah dependensi path yang
+  sudah masuk `Cargo.lock` kerangka desktop lewat `cadiag-probe`; `@cecepazhar/caui`
+  tetap `1.0.0`.
+- **Verifikasi.** `pnpm --filter @cadiag/ui run check` dan `test` (26 lulus),
+  `pnpm --filter @cadiag/desktop run check` dan `test` (7 lulus), build
+  frontend, serta `cargo test` kerangka desktop (23 unit + 2 integrasi lulus).
+  Tangkapan layar gelap/terang dengan data PC nyata disimpan di PRO
+  `evidence/CD-026/` (pengenal unik disamarkan).
+
+```sh
+pnpm --filter @cadiag/ui run check && pnpm --filter @cadiag/ui run test
+pnpm --filter @cadiag/desktop run check && pnpm --filter @cadiag/desktop run test
+pnpm --filter @cadiag/desktop run build
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
 
 ## Lisensi
 

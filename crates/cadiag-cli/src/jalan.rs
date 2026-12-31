@@ -27,6 +27,7 @@ use crate::keluaran;
 use crate::kode::KodeKeluar;
 use crate::lain;
 use crate::perintah::{self, Paket, Perintah, Tes};
+use crate::tui::{LEBAR_BAKU, OpsiTui, TINGGI_BAKU};
 use crate::uji::{self, ModeAudio, OpsiTesAudio};
 
 /// Menjalankan CLI dengan argumen tanpa nama program.
@@ -113,7 +114,19 @@ where
         Perintah::Inspect => inspeksi::jalankan_inspeksi(bahasa, json, out, err),
         Perintah::License => lain::jalankan_lisensi(bahasa, json, out, err),
         Perintah::Agent(aksi) => lain::jalankan_agen(aksi, bahasa, json, out, err),
-        Perintah::Tui => lain::jalankan_tui(bahasa, json, out, err),
+        Perintah::Tui => {
+            let opsi = sub_perintah(&cocok, &["tui"]).map_or(
+                OpsiTui {
+                    lebar: LEBAR_BAKU,
+                    tinggi: TINGGI_BAKU,
+                },
+                |m| OpsiTui {
+                    lebar: m.get_one::<u16>("width").copied().unwrap_or(LEBAR_BAKU),
+                    tinggi: m.get_one::<u16>("height").copied().unwrap_or(TINGGI_BAKU),
+                },
+            );
+            crate::tui::jalankan_tui(bahasa, json, opsi, out, err)
+        }
         lain => {
             let nama = lain.nama();
             let galat = match lain.paket() {
@@ -401,15 +414,17 @@ mod tests {
     }
 
     #[test]
-    fn tui_dan_agent_belum_tersedia_keluar_10() {
-        let (kode, out, err) = jalan(&["--lang", "id", "tui"]);
+    fn agent_belum_tersedia_dan_tui_bantuan_jujur() {
+        let (kode, out, err) = jalan(&["--lang", "en", "agent", "status"]);
         assert_eq!(kode, KodeKeluar::GalatProgram);
         assert!(out.is_empty());
-        assert!(err.contains("catui"), "{err}");
+        assert!(err.contains("cadiag-agent"), "{err}");
 
-        let (kode, _out, err) = jalan(&["--lang", "en", "agent", "status"]);
-        assert_eq!(kode, KodeKeluar::GalatProgram);
-        assert!(err.contains("agent runtime"), "{err}");
+        let (kode, out, err) = jalan(&["--lang", "id", "tui", "--help"]);
+        assert_eq!(kode, KodeKeluar::Sehat);
+        assert!(out.contains("--width"), "{out}");
+        assert!(out.contains("--height"), "{out}");
+        assert!(err.is_empty(), "{err}");
     }
 
     #[test]

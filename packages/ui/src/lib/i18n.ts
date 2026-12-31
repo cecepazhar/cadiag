@@ -37,6 +37,37 @@ export const STRINGS = {
   gaps: { id: 'Data belum bisa dinilai', en: 'Data not yet assessable' },
   ruleVersion: { id: 'Versi aturan', en: 'Rule version' },
 
+  summaryTitle: { id: 'Ringkasan sistem', en: 'System summary' },
+  summaryNote: {
+    id: 'Setiap nilai membawa sumber, mutu, dan alasan bila kosong',
+    en: 'Every value carries its source, quality, and reason when empty',
+  },
+  summaryCpu: { id: 'CPU', en: 'CPU' },
+  summaryRam: { id: 'RAM', en: 'RAM' },
+  summaryBoard: { id: 'Board', en: 'Board' },
+  summaryBios: { id: 'BIOS', en: 'BIOS' },
+  summaryGpu: { id: 'GPU', en: 'GPU' },
+  summaryStorage: { id: 'Penyimpanan', en: 'Storage' },
+  summaryNetwork: { id: 'Jaringan', en: 'Network' },
+  summaryOs: { id: 'Sistem operasi', en: 'Operating system' },
+
+  liveSensorsTitle: { id: 'Sensor langsung', en: 'Live sensors' },
+  liveSensorsNote: {
+    id: 'Dibaca hanya-baca dari sensor OS tanpa driver bawaan; nilai tak terbaca membawa alasan.',
+    en: 'Read-only from OS sensors without a bundled driver; unreadable values carry a reason.',
+  },
+  liveSensorsAuto: { id: 'Diperbarui otomatis tiap', en: 'Auto-refreshed every' },
+  liveSensorsUpdated: { id: 'Terakhir dibaca', en: 'Last read' },
+  liveSensorsReading: { id: 'Membaca sensor…', en: 'Reading sensors…' },
+  liveSensorsRefresh: { id: 'Baca sekarang', en: 'Read now' },
+  liveSensorsPause: { id: 'Jeda', en: 'Pause' },
+  liveSensorsResume: { id: 'Lanjutkan', en: 'Resume' },
+  liveSensorsError: { id: 'Gagal membaca sensor', en: 'Failed to read sensors' },
+  liveSensorsDesktopOnly: {
+    id: 'Sensor langsung hanya tersedia di aplikasi desktop',
+    en: 'Live sensors are only available in the desktop app',
+  },
+
   snapshotMeta: { id: 'Snapshot', en: 'Snapshot' },
   machineId: { id: 'ID mesin', en: 'Machine ID' },
   takenAt: { id: 'Waktu', en: 'Taken at' },

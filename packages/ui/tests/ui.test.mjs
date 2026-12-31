@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 
 import { detectLocale, STRINGS, t } from '../dist/i18n.js';
 import { formatBool, formatBytes, formatMhz, qualityLabel, toDisplay } from '../dist/format.js';
-import { describeHealth, describeSnapshot } from '../dist/snapshot-view.js';
+import {
+  SENSOR_LANGSUNG_INTERVAL_MS,
+  describeHealth,
+  describeSensorSection,
+  describeSnapshot,
+  describeSummary,
+} from '../dist/snapshot-view.js';
 import {
   GERAK_BLOK_FRASI,
   GERAK_PERIODE_MS,
@@ -89,6 +95,133 @@ test('bagian tanpa pembaca ditandai jujur, bukan kosong', () => {
   const crash = english.find((v) => v.key === 'crash');
   assert.ok(crash);
   assert.equal(crash.reason, 'no reader for this section yet');
+});
+
+test('ringkasan membawa sumber, mutu, dan alasan kosong pada tiap medan', () => {
+  const snapshot = snapshotMinimal({
+    cpu: {
+      status: 'ok',
+      data: {
+        model: { value: 'CPU Uji 8650', quality: 'dilaporkan', source: 'CPUID.01H' },
+      },
+    },
+    ram: {
+      status: 'ok',
+      data: {
+        total_bytes: { value: 17179869184, quality: 'dilaporkan', source: 'SMBIOS tipe 17' },
+      },
+    },
+    board: { status: 'unavailable', reason: 'tabel SMBIOS tidak terbaca' },
+    gpu: {
+      status: 'ok',
+      data: {
+        adapters: {
+          value: [
+            { name: { value: 'GPU Uji', quality: 'dilaporkan', source: 'DXGI' } },
+            { name: { value: null, reason: 'nama adaptor kedua tidak dilaporkan' } },
+          ],
+          quality: 'dilaporkan',
+          source: 'DXGI',
+        },
+      },
+    },
+    storage: {
+      status: 'ok',
+      data: {
+        disks: { value: [], quality: 'terukur', source: 'IOCTL_STORAGE_QUERY_PROPERTY' },
+      },
+    },
+    ports: {
+      status: 'ok',
+      data: {
+        network_adapters: { value: null, reason: 'tidak ada adaptor jaringan' },
+      },
+    },
+    os: {
+      status: 'ok',
+      data: {
+        name: { value: 'Windows 11', quality: 'dilaporkan', source: 'registry' },
+      },
+    },
+  });
+
+  const id = describeSummary('id', snapshot);
+  assert.equal(id.fields.length, 8);
+  const byLabel = Object.fromEntries(id.fields.map((f) => [f.label, f.value]));
+
+  assert.equal(byLabel.CPU.kind, 'present');
+  assert.equal(byLabel.CPU.text, 'CPU Uji 8650');
+  assert.equal(byLabel.CPU.quality, 'dilaporkan');
+  assert.equal(byLabel.CPU.source, 'CPUID.01H');
+
+  assert.equal(byLabel.RAM.text, '16.0 GB');
+  assert.equal(byLabel.RAM.source, 'SMBIOS tipe 17');
+
+  assert.equal(byLabel.Board.kind, 'absent');
+  assert.equal(byLabel.Board.reason, 'tabel SMBIOS tidak terbaca');
+  assert.equal(byLabel.BIOS.kind, 'absent');
+  assert.equal(byLabel.BIOS.reason, 'tabel SMBIOS tidak terbaca');
+
+  assert.equal(byLabel.GPU.text, 'GPU Uji, tidak tersedia: nama adaptor kedua tidak dilaporkan');
+  assert.equal(byLabel.GPU.quality, 'dilaporkan');
+  assert.equal(byLabel['Penyimpanan'].text, 'daftar kosong');
+  assert.equal(byLabel['Penyimpanan'].quality, 'terukur');
+
+  assert.equal(byLabel['Jaringan'].kind, 'absent');
+  assert.equal(byLabel['Jaringan'].reason, 'tidak ada adaptor jaringan');
+
+  assert.equal(byLabel['Sistem operasi'].text, 'Windows 11');
+
+  const tanpaBagian = describeSummary('en', snapshotMinimal({}));
+  const enByLabel = Object.fromEntries(tanpaBagian.fields.map((f) => [f.label, f.value]));
+  assert.equal(enByLabel.CPU.kind, 'absent');
+  assert.equal(enByLabel.CPU.reason, 'no reader for this section yet');
+  assert.equal(enByLabel.GPU.reason, 'no reader for this section yet');
+  assert.equal(enByLabel.Network.reason, 'no reader for this section yet');
+  assert.equal(enByLabel['Operating system'].kind, 'absent');
+});
+
+test('sensor langsung memakai penyusun bagian yang sama dan membawa alasan', () => {
+  const siap = describeSensorSection('id', {
+    status: 'ok',
+    data: {
+      temperatures: {
+        value: [
+          {
+            label: { value: 'ACPI zona 0', quality: 'dilaporkan', source: 'PDH' },
+            celsius: { value: 44.5, quality: 'dilaporkan', source: 'PDH' },
+          },
+        ],
+        quality: 'dilaporkan',
+        source: 'PDH',
+      },
+      fans: { value: null, reason: 'kipas butuh PawnIO opsional' },
+      voltages: { value: null, reason: 'tegangan tidak tersedia tanpa driver' },
+      throttling: { value: null, reason: 'throttling butuh PawnIO opsional' },
+    },
+  });
+  assert.equal(siap.status, 'ok');
+  assert.equal(siap.title, 'Sensor');
+  const fans = siap.fields.find((f) => f.label === 'Kipas');
+  assert.equal(fans.value.kind, 'absent');
+  assert.equal(fans.value.reason, 'kipas butuh PawnIO opsional');
+  assert.equal(siap.groups.length, 1);
+  const suhu = siap.groups[0].fields.find((f) => f.label === 'Suhu');
+  assert.equal(suhu.value.text, '44,5 °C');
+  assert.equal(suhu.value.quality, 'dilaporkan');
+  assert.equal(suhu.value.source, 'PDH');
+
+  const gagal = describeSensorSection('en', {
+    status: 'unavailable',
+    reason: 'sensor tidak ada di platform ini',
+  });
+  assert.equal(gagal.status, 'unavailable');
+  assert.equal(gagal.reason, 'sensor tidak ada di platform ini');
+
+  const kosong = describeSensorSection('en', undefined);
+  assert.equal(kosong.status, 'missing');
+  assert.equal(kosong.reason, 'no reader for this section yet');
+  assert.ok(SENSOR_LANGSUNG_INTERVAL_MS >= 1000);
 });
 
 test('bagian terbaca menampilkan nilai bermutu dan alasan nilai kosong', () => {

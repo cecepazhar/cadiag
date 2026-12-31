@@ -221,6 +221,7 @@ dependencies = [
  "cadiag-model",
  "cadiag-probe",
  "cadiag-rules",
+ "cadiag-sensors",
  "cadiag-tests",
  "serde",
  "tauri",

@@ -5,8 +5,8 @@
 //! mesin, `--lang id|en` untuk bahasa, kode keluar tetap, dan `cadiag doctor`
 //! yang menampilkan bagian mana yang bisa dan tidak bisa dibaca. Tahap 3
 //! (CD-023) melengkapi perintah Free: data, `storage`, `test cpu|audio`,
-//! `inspect`, `license`, dan pesan jujur untuk `tui`/`agent` yang runtime-nya
-//! belum ada.
+//! `inspect`, `license`, dan pesan jujur untuk `agent` yang runtime-nya belum
+//! ada. Tahap 3 (CD-024) menghidupkan `tui` dengan CATUI (FR-52).
 //!
 //! ```text
 //! cadiag doctor            bagian terbaca atau tidak, dengan alasannya
@@ -31,6 +31,7 @@ pub mod kode;
 pub mod lain;
 pub mod perintah;
 pub mod tampilan;
+pub mod tui;
 pub mod uji;
 
 pub use dokter::{BarisDokter, LaporanDokter, StatusBagian};

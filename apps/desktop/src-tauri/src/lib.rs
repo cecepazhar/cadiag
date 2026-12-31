@@ -16,6 +16,7 @@ mod machine;
 mod waktu;
 
 use cadiag_engine::{Engine, Sampul};
+use cadiag_model::{Reason, Section, Sensors};
 use cadiag_rules::Penilaian;
 use serde::Serialize;
 use tauri::webview::{PermissionKind, PermissionResponse};
@@ -69,6 +70,38 @@ async fn snapshot() -> Result<HasilDesktop, String> {
         .map_err(|e| format!("gagal menjalankan pemeriksaan: {e}"))?
 }
 
+/// Jawaban perintah `sensor_langsung`: bacaan sensor saat ini dan waktunya.
+#[derive(Debug, Serialize)]
+pub struct HasilSensor {
+    /// Waktu pembacaan selesai, RFC 3339 UTC.
+    pub taken_at: String,
+    /// Bagian sensor nyata atau alasan tidak tersedia.
+    pub sensors: Section<Sensors>,
+}
+
+/// Susun hasil sensor langsung dari bacaan probe; terpisah agar bisa diuji.
+fn susun_hasil_sensor(taken_at: String, hasil: Result<Sensors, Reason>) -> HasilSensor {
+    let sensors = match hasil {
+        Ok(data) => Section::ready(data),
+        Err(reason) => Section::unavailable(reason),
+    };
+    HasilSensor { taken_at, sensors }
+}
+
+/// Baca sensor langsung tanpa snapshot lengkap.
+fn baca_sensor_langsung() -> Result<HasilSensor, String> {
+    let taken_at = waktu::sekarang()?.as_str().to_string();
+    Ok(susun_hasil_sensor(taken_at, cadiag_sensors::baca()))
+}
+
+/// Perintah baca sensor langsung (hanya baca; tanpa driver bawaan).
+#[tauri::command]
+async fn sensor_langsung() -> Result<HasilSensor, String> {
+    tauri::async_runtime::spawn_blocking(baca_sensor_langsung)
+        .await
+        .map_err(|e| format!("gagal membaca sensor: {e}"))?
+}
+
 /// Argumen WebView2 tetap: matikan komponen UI bawaan Edge dan paksa profil
 /// warna sRGB agar pola tes layar tidak dikonversi oleh profil ICC monitor.
 /// Tanpa paksaan sRGB, monitor dengan profil lebar mengubah `#FF0000` menjadi
@@ -119,6 +152,7 @@ pub fn run() {
         .on_permission_request(|_webview, kind| izin_webview(kind))
         .invoke_handler(tauri::generate_handler![
             snapshot,
+            sensor_langsung,
             layar::screen_monitors,
             layar::screen_fullscreen,
             layar::screen_windowed,
@@ -158,6 +192,30 @@ mod tests {
     fn argumen_webview_memaksa_srgb_dan_tanpa_port_debug() {
         assert!(super::ARGUMEN_WEBVIEW.contains("--force-color-profile=srgb"));
         assert!(!super::ARGUMEN_WEBVIEW.contains("--remote-debugging-port"));
+    }
+
+    #[test]
+    fn hasil_sensor_membawa_alasan_saat_tidak_terbaca_dan_data_saat_terbaca() {
+        let gagal = susun_hasil_sensor(
+            "2026-12-31T00:00:00Z".to_string(),
+            Err(Reason::dari_teks("tidak ada sensor di platform ini")),
+        );
+        assert!(!gagal.sensors.is_ready());
+        assert_eq!(
+            gagal.sensors.reason().map(|r| r.as_str()),
+            Some("tidak ada sensor di platform ini")
+        );
+        assert_eq!(gagal.taken_at, "2026-12-31T00:00:00Z");
+
+        let kosong = Sensors {
+            temperatures: cadiag_model::Value::absent(Reason::dari_teks("belum ada bacaan")),
+            fans: cadiag_model::Value::absent(Reason::dari_teks("belum ada bacaan")),
+            voltages: cadiag_model::Value::absent(Reason::dari_teks("belum ada bacaan")),
+            throttling: cadiag_model::Value::absent(Reason::dari_teks("belum ada bacaan")),
+        };
+        let berhasil = susun_hasil_sensor("2026-12-31T00:00:01Z".to_string(), Ok(kosong));
+        assert!(berhasil.sensors.is_ready());
+        assert!(berhasil.sensors.reason().is_none());
     }
 
     #[test]

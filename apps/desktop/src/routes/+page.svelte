@@ -10,8 +10,18 @@
     type AdaptorAudio,
     type DiagnosticResult,
     type Locale,
+    type SensorAdapter,
   } from '@cadiag/ui';
-  import { audioJalankan, audioKetersediaan, closeWindow, fetchSnapshot, isTauri, minimizeWindow, toggleMaximizeWindow } from '$lib/desktop';
+  import {
+    audioJalankan,
+    audioKetersediaan,
+    closeWindow,
+    fetchLiveSensors,
+    fetchSnapshot,
+    isTauri,
+    minimizeWindow,
+    toggleMaximizeWindow,
+  } from '$lib/desktop';
   import { initialLocale, rememberLocale } from '$lib/locale';
   import { applyTheme, currentTheme, nextTheme, type ThemeMode } from '$lib/theme';
 
@@ -25,6 +35,10 @@
   const audioAdaptor: AdaptorAudio = {
     ketersediaan: audioKetersediaan,
     jalankan: audioJalankan,
+  };
+
+  const sensorAdaptor: SensorAdapter = {
+    baca: fetchLiveSensors,
   };
 
   const errorText = $derived(
@@ -124,6 +138,7 @@
         {locale}
         {loading}
         error={errorText}
+        sensorAdapter={sensorAdaptor}
         onRefresh={() => void load()}
         onScreenTest={() => void goto('/tes-layar')}
       />

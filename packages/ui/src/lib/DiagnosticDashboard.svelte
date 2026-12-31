@@ -1,16 +1,19 @@
 <script lang="ts">
   import { Button, Card } from '@cecepazhar/caui';
   import HealthCard from './HealthCard.svelte';
+  import LiveSensors from './LiveSensors.svelte';
   import SectionPanel from './SectionPanel.svelte';
+  import SummaryCard from './SummaryCard.svelte';
   import { t, type Locale } from './i18n.js';
-  import { describeHealth, describeSnapshot } from './snapshot-view.js';
-  import type { DiagnosticResult } from './types.js';
+  import { describeHealth, describeSnapshot, describeSummary } from './snapshot-view.js';
+  import type { DiagnosticResult, SensorAdapter } from './types.js';
 
   let {
     result,
     locale,
     loading = false,
     error = null,
+    sensorAdapter = null,
     onRefresh,
     onScreenTest,
   }: {
@@ -18,11 +21,13 @@
     locale: Locale;
     loading?: boolean;
     error?: string | null;
+    sensorAdapter?: SensorAdapter | null;
     onRefresh?: () => void;
     onScreenTest?: () => void;
   } = $props();
 
   const health = $derived(result ? describeHealth(locale, result.penilaian) : null);
+  const summary = $derived(result ? describeSummary(locale, result.snapshot) : null);
   const sections = $derived(result ? describeSnapshot(locale, result.snapshot) : []);
 </script>
 
@@ -62,8 +67,15 @@
     {/if}
 
     {#if result && health}
-      <div class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <div class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        {#if summary}
+          <SummaryCard summary={summary} {locale} />
+        {/if}
         <HealthCard {health} {locale} />
+      </div>
+
+      <div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <LiveSensors {locale} read={sensorAdapter ? sensorAdapter.baca : null} />
 
         <Card class="border border-[var(--ca-border)] bg-[var(--ca-surface)]">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--ca-text-muted)]">

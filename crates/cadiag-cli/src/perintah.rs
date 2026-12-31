@@ -400,13 +400,33 @@ pub fn bangun(bahasa: Bahasa) -> Command {
         ));
     cmd = cmd.subcommand(agen);
 
-    cmd.subcommand(daun(
-        "tui",
-        "Antarmuka teks CATUI",
-        "CATUI text interface",
-        bahasa,
-    ))
-    .subcommand(daun(
+    let tui = Command::new("tui")
+        .about(teks(bahasa, "Antarmuka teks CATUI", "CATUI text interface"))
+        .arg(
+            Arg::new("width")
+                .long("width")
+                .value_name("KOLOM")
+                .value_parser(clap::value_parser!(u16).range(40..=240))
+                .default_value("80")
+                .help(teks(
+                    bahasa,
+                    "Lebar render offscreen --json (40-240, bawaan 80)",
+                    "Offscreen render width for --json (40-240, default 80)",
+                )),
+        )
+        .arg(
+            Arg::new("height")
+                .long("height")
+                .value_name("BARIS")
+                .value_parser(clap::value_parser!(u16).range(12..=120))
+                .default_value("24")
+                .help(teks(
+                    bahasa,
+                    "Tinggi render offscreen --json (12-120, bawaan 24)",
+                    "Offscreen render height for --json (12-120, default 24)",
+                )),
+        );
+    cmd.subcommand(tui).subcommand(daun(
         "doctor",
         "Periksa apa yang bisa dan tidak bisa dibaca",
         "Check what can and cannot be read",

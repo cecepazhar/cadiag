@@ -45,11 +45,10 @@ const BAGIAN: [&str; 11] = [
     "crash",
 ];
 
-const PERINTAH_BELUM_TERSEDIA: [&[&str]; 4] = [
+const PERINTAH_BELUM_TERSEDIA: [&[&str]; 3] = [
     &["agent", "enroll"],
     &["agent", "status"],
     &["agent", "run"],
-    &["tui"],
 ];
 
 const PERINTAH_PRO: [&[&str]; 7] = [
@@ -341,7 +340,9 @@ fn perintah_belum_tersedia_keluar_10_dan_json() -> Result<(), Galat> {
         assert_eq!(manusia.kode, Some(10));
         assert!(manusia.out.is_empty());
         assert!(
-            manusia.err.contains("not available") || manusia.err.contains("not in this CORE build"),
+            manusia.err.contains("not available")
+                || manusia.err.contains("not connected")
+                || manusia.err.contains("not in this CORE build"),
             "{perintah:?}: {}",
             manusia.err
         );
@@ -1261,18 +1262,67 @@ fn bantuan_subperintah_baru_dua_bahasa() -> Result<(), Galat> {
 }
 
 #[test]
-fn tui_dan_agent_jujur_belum_ada() -> Result<(), Galat> {
-    let tui = jalankan(&["tui", "--json", "--lang", "en"])?;
-    assert_eq!(tui.kode, Some(10));
-    let nilai = nilai_json(&tui)?;
+fn agent_jujur_belum_ada_dan_tui_json_offscreen() -> Result<(), Galat> {
+    let agen = jalankan(&["agent", "run", "--json"])?;
+    assert_eq!(agen.kode, Some(10));
+    let nilai_agen = nilai_json(&agen)?;
     assert_eq!(
-        nilai
+        nilai_agen
             .get("error")
             .and_then(|v| v.get("code"))
             .and_then(|v| v.as_str()),
         Some("belum_tersedia")
     );
-    let agen = jalankan(&["agent", "run", "--json"])?;
-    assert_eq!(agen.kode, Some(10));
+
+    let tui = jalankan(&[
+        "tui", "--json", "--width", "80", "--height", "24", "--lang", "id",
+    ])?;
+    assert!(
+        matches!(tui.kode, Some(0) | Some(1) | Some(2) | Some(3)),
+        "kode tui {:?}",
+        tui.kode
+    );
+    assert!(tui.err.is_empty(), "{}", tui.err);
+    let nilai = nilai_json(&tui)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some(cadiag_cli::tui::SKEMA_TUI)
+    );
+    assert_eq!(nilai.get("width").and_then(|v| v.as_u64()), Some(80));
+    assert_eq!(nilai.get("height").and_then(|v| v.as_u64()), Some(24));
+    let layar = nilai
+        .get("screens")
+        .and_then(|v| v.as_object())
+        .ok_or("screens bukan objek")?;
+    for nama in ["ringkasan", "sensor", "disk", "temuan"] {
+        let baris = layar
+            .get(nama)
+            .and_then(|v| v.as_array())
+            .ok_or("layar tidak ada")?;
+        assert_eq!(baris.len(), 24, "layar {nama} harus 24 baris");
+        let teks: Vec<&str> = baris.iter().filter_map(|b| b.as_str()).collect();
+        assert!(
+            teks.iter().any(|b| b.contains("CADiag")),
+            "layar {nama} tanpa header: {teks:?}"
+        );
+    }
+    let ringkasan = layar
+        .get("ringkasan")
+        .and_then(|v| v.as_array())
+        .ok_or("ringkasan hilang")?;
+    let teks: Vec<&str> = ringkasan.iter().filter_map(|b| b.as_str()).collect();
+    assert!(teks.iter().any(|b| b.contains("Ringkasan")), "{teks:?}");
+    Ok(())
+}
+
+#[test]
+fn tui_tanpa_json_di_uji_tidak_menunggu_input() -> Result<(), Galat> {
+    // Stdout proses uji adalah pipa (bukan terminal): TUI harus berhenti
+    // jujur dengan kode 10, bukan menunggu tombol.
+    let tui = jalankan(&["--lang", "id", "tui"])?;
+    assert_eq!(tui.kode, Some(10));
+    assert!(tui.out.is_empty());
+    assert!(tui.err.contains("terminal"), "{}", tui.err);
+    assert!(tui.err.contains("--json"), "{}", tui.err);
     Ok(())
 }

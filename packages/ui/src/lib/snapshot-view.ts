@@ -447,6 +447,144 @@ export function describeSnapshot(locale: Locale, snapshot: Snapshot): SectionVie
   ];
 }
 
+/** Ringkasan sistem untuk layar FR-01; setiap nilai membawa mutu/sumber/alasan. */
+export interface SummaryView {
+  fields: Field[];
+}
+
+/** Nilai dari satu bagian snapshot; bagian kosong menjadi alasan yang jujur. */
+function sectionValue<T, V>(
+  locale: Locale,
+  section: Section<T> | null | undefined,
+  extract: (data: T) => Value<V>,
+): Value<V> {
+  if (section === undefined || section === null) {
+    return { value: null, reason: t(locale, 'noReader') };
+  }
+  if ('reason' in section) {
+    return { value: null, reason: section.reason };
+  }
+  return extract(section.data);
+}
+
+/** Gabungkan daftar nilai menjadi satu teks tanpa kehilangan mutu/sumber/alasan. */
+function joinValue<T>(locale: Locale, value: Value<T[]>, format: (item: T) => string): Value<string> {
+  if ('reason' in value) {
+    return { value: null, reason: value.reason };
+  }
+  if (value.value.length === 0) {
+    return {
+      value: t(locale, 'emptyList'),
+      quality: value.quality,
+      source: value.source,
+    };
+  }
+  return {
+    value: value.value.map(format).join(', '),
+    quality: value.quality,
+    source: value.source,
+  };
+}
+
+function summaryField<T>(
+  locale: Locale,
+  labelKey: TextKey,
+  value: Value<T>,
+  format: (raw: T) => string,
+): Field {
+  return { label: t(locale, labelKey), value: toDisplay(value, format) };
+}
+
+/**
+ * Ringkasan sistem (FR-01): CPU, RAM, board, BIOS, GPU, disk, jaringan, dan OS.
+ * Semua nilai diambil dari bagian snapshot yang sama; tidak ada nilai karangan.
+ */
+export function describeSummary(locale: Locale, snapshot: Snapshot): SummaryView {
+  const s = snapshot.sections;
+  const fields: Field[] = [
+    summaryField(
+      locale,
+      'summaryCpu',
+      sectionValue(locale, s.cpu, (cpu) => cpu.model),
+      (v) => v,
+    ),
+    summaryField(
+      locale,
+      'summaryRam',
+      sectionValue(locale, s.ram, (ram) => ram.total_bytes),
+      formatBytes,
+    ),
+    summaryField(
+      locale,
+      'summaryBoard',
+      sectionValue(locale, s.board, (board) => board.board_name),
+      (v) => v,
+    ),
+    summaryField(
+      locale,
+      'summaryBios',
+      sectionValue(locale, s.board, (board) => board.bios_version),
+      (v) => v,
+    ),
+    summaryField(
+      locale,
+      'summaryGpu',
+      sectionValue(locale, s.gpu, (gpu) =>
+        joinValue(locale, gpu.adapters, (adapter) =>
+          'reason' in adapter.name
+            ? `${t(locale, 'unavailable')}: ${adapter.name.reason}`
+            : adapter.name.value,
+        ),
+      ),
+      (v) => v,
+    ),
+    summaryField(
+      locale,
+      'summaryStorage',
+      sectionValue(locale, s.storage, (storage) =>
+        joinValue(locale, storage.disks, (disk) =>
+          'reason' in disk.model
+            ? `${t(locale, 'unavailable')}: ${disk.model.reason}`
+            : disk.model.value,
+        ),
+      ),
+      (v) => v,
+    ),
+    summaryField(
+      locale,
+      'summaryNetwork',
+      sectionValue(locale, s.ports, (ports) =>
+        joinValue(locale, ports.network_adapters, (adapter) =>
+          'reason' in adapter.name
+            ? `${t(locale, 'unavailable')}: ${adapter.name.reason}`
+            : adapter.name.value,
+        ),
+      ),
+      (v) => v,
+    ),
+    summaryField(
+      locale,
+      'summaryOs',
+      sectionValue(locale, s.os, (os) => os.name),
+      (v) => v,
+    ),
+  ];
+  return { fields };
+}
+
+/** Bagian sensor untuk panel sensor langsung; memakai penyusun yang sama. */
+export function describeSensorSection(
+  locale: Locale,
+  section: Section<Sensors> | null | undefined,
+): SectionView {
+  return makeView(locale, 'sensors', 'sectionSensors', section, (sensors, fields, groups) =>
+    describeSensors(locale, sensors, fields, groups),
+  );
+}
+
+/** Selang pembaruan sensor langsung bawaan, dalam milidetik. */
+export const SENSOR_LANGSUNG_INTERVAL_MS = 5000;
+
 /** Satu baris temuan untuk layar penilaian. */
 export interface FindingView {
   rule: string;

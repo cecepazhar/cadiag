@@ -51,6 +51,7 @@
 mod bingkai;
 mod galat;
 mod json;
+mod otentikasi;
 mod pesan;
 
 pub use bingkai::{
@@ -58,9 +59,13 @@ pub use bingkai::{
     versi_minimum_didukung,
 };
 pub use galat::Galat;
+pub use otentikasi::{
+    AWALAN_TOKEN_PENDAFTARAN, PANJANG_PESAN_AUTENTIKASI, PANJANG_SIDIK_JARI, SidikJari,
+    TokenServer, alamat_sah, pesan_autentikasi, rahasia_sah,
+};
 pub use pesan::{
-    Arah, Autentikasi, CPU_TEST_SHORT_DETIK, INTERVAL_DETIK_MAKS, INTERVAL_DETIK_MIN, IdAgen,
-    IdPesan, IsiPesan, Konfirmasi, KunciPublik, Nonce, Pendaftaran, Perintah, Pesan,
+    Arah, Autentikasi, CPU_TEST_SHORT_DETIK, Heksadesimal, INTERVAL_DETIK_MAKS, INTERVAL_DETIK_MIN,
+    IdAgen, IdPesan, IsiPesan, Konfirmasi, KunciPublik, Nonce, Pendaftaran, Perintah, Pesan,
     StatusKonfirmasi, TandaTangan, Tantangan, TokenPendaftaran,
 };
 

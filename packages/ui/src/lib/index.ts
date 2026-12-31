@@ -1,8 +1,10 @@
 export { default as DiagnosticDashboard } from './DiagnosticDashboard.svelte';
 export { default as DeviceTests } from './DeviceTests.svelte';
 export { default as HealthCard } from './HealthCard.svelte';
+export { default as LiveSensors } from './LiveSensors.svelte';
 export { default as ScreenTest } from './ScreenTest.svelte';
 export { default as SectionPanel } from './SectionPanel.svelte';
+export { default as SummaryCard } from './SummaryCard.svelte';
 export { default as TitleBar } from './TitleBar.svelte';
 export { default as ValueView } from './ValueView.svelte';
 export * from './device-tests.js';
