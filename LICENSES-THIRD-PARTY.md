@@ -225,13 +225,102 @@ lisensinya.
 | winnow | 1.0.5 | MIT | cadiag |
 | zeroize | 1.9.2 | Apache-2.0 OR MIT | cadiag (tidak langsung) |
 | zmij | 1.0.23 | MIT | serde_json |
+
+### Dependensi Cargo tambahan (CD-024 TUI, CD-038 agen)
+
+Dependensi ruang kerja Cargo akar (selain tabel utama di atas) yang masuk lewat
+`catui`/`ratatui`/`crossterm` (CD-024) dan ed25519/rustls/sha2 agen (CD-038).
+
+| Nama | Versi | Lisensi | Dipakai oleh |
 |---|---|---|---|
+| allocator-api2 | 0.2.22 | MIT OR Apache-2.0 | bumpalo, hashbrown |
+| cassowary | 0.3.0 | MIT / Apache-2.0 | ratatui |
+| castaway | 0.2.4 | MIT | compact_str |
+| catui | 0.1.0 | MIT OR Apache-2.0 | cadiag-cli (git, commit 7baac8d) |
+| compact_str | 0.8.2 | MIT | ratatui |
+| crossterm_winapi | 0.9.1 | MIT | crossterm |
+| crossterm | 0.28.1 | MIT | catui, ratatui |
+| either | 1.19.0 | MIT OR Apache-2.0 | itertools |
+| errno | 0.3.15 | MIT OR Apache-2.0 | rustix, signal-hook-registry |
+| foldhash | 0.1.5 | Zlib | hashbrown, serde_json |
+| hashbrown | 0.15.5 | MIT OR Apache-2.0 | foldhash, indexmap, lru |
+| indoc | 2.0.9 | MIT OR Apache-2.0 | instability, ratatui, serde_json |
+| instability | 0.3.14 | MIT | ratatui |
+| itertools | 0.13.0 | MIT OR Apache-2.0 | indexmap, ratatui, unicode-truncate |
+| linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | rustix |
+| lru | 0.12.5 | MIT | ratatui |
+| paste | 1.0.15 | MIT OR Apache-2.0 | castaway, itertools, ratatui |
+| ratatui | 0.29.0 | MIT | catui |
+| redox_syscall | 0.5.18 | MIT | parking_lot_core |
+| rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | crossterm |
+| ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 | compact_str, zmij |
+| signal-hook-mio | 0.2.5 | MIT OR Apache-2.0 | crossterm |
+| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | signal-hook, tokio |
+| signal-hook | 0.3.18 | Apache-2.0/MIT | crossterm, signal-hook-mio, signal-hook-registry |
+| static_assertions | 1.1.0 | MIT OR Apache-2.0 | clap_builder, compact_str, dispatch2 |
+| strum_macros | 0.26.4 | MIT | strum |
+| strum | 0.26.3 | MIT | ratatui, strum_macros |
+| unicode-truncate | 1.1.0 | MIT OR Apache-2.0 | ratatui |
+| unicode-width | 0.1.14 | MIT OR Apache-2.0 | catui, clap_builder, ratatui |
+| unicode-width | 0.2.0 | MIT OR Apache-2.0 | catui, clap_builder, ratatui |
+| wasi | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | mio |
+| winapi-i686-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | winapi |
+| winapi-x86_64-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | winapi |
+| winapi | 0.3.9 | MIT/Apache-2.0 | crossterm, crossterm_winapi |
+| windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
+| windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
+| windows_i686_gnu | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
+| windows_i686_gnullvm | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
+| windows_i686_msvc | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
+| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
+| windows_x86_64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
+| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
+| windows-sys | 0.59.0 | MIT OR Apache-2.0 | errno, jni, mio |
+| windows-targets | 0.52.6 | MIT OR Apache-2.0 | windows-sys |
+| base64ct | 1.8.3 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+| block-buffer | 0.10.4 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| const-oid | 0.9.6 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+| cpufeatures | 0.2.17 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| crypto-common | 0.1.7 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| curve25519-dalek | 4.1.4 | BSD-3-Clause | cadiag-agent/cadiag-proto (CD-038) |
+| curve25519-dalek-derive | 0.1.1 | MIT/Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| der | 0.7.10 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+| digest | 0.10.7 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| ed25519 | 2.2.3 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+| ed25519-dalek | 2.2.0 | BSD-3-Clause | cadiag-agent/cadiag-proto (CD-038) |
+| fiat-crypto | 0.2.9 | MIT OR Apache-2.0 OR BSD-1-Clause | cadiag-agent/cadiag-proto (CD-038) |
+| generic-array | 0.14.7 | MIT | cadiag-agent/cadiag-proto (CD-038) |
+| getrandom | 0.2.17 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| pkcs8 | 0.10.2 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+| rand_core | 0.6.4 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| ring | 0.17.14 | Apache-2.0 AND ISC | cadiag-agent/cadiag-proto (CD-038) |
+| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| rustls-webpki | 0.103.17 | ISC | cadiag-agent/cadiag-proto (CD-038) |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| signature | 2.2.0 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+| spki | 0.7.3 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+| subtle | 2.6.1 | BSD-3-Clause | cadiag-agent/cadiag-proto (CD-038) |
+| untrusted | 0.9.0 | ISC | cadiag-agent/cadiag-proto (CD-038) |
+| wasi | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+| windows-sys | 0.52.0 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| windows-targets | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| windows_i686_gnu | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| windows_i686_gnullvm | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| windows_i686_msvc | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| windows_x86_64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
 
 ### Dependensi Cargo kerangka desktop (`apps/desktop/src-tauri`)
 
 Kerangka Tauri v2 (`cadiag-desktop`) punya ruang kerja Cargo sendiri sehingga daftar ini
 mencakup dependensi untuk target Windows dan Linux (B4) yang benar-benar ikut terbangun.
-Dependensi khusus target lain (mis. UEFI) tidak termasuk. Semua lisensi lolos aturan
+Dependensi khusus target lain (macOS/iOS, WASM, Redox, UEFI) dicatat di tabel terpisah
+di bagian bawah. Semua lisensi lolos aturan
 pemeriksa (tanpa keluarga GPL/SSPL/BUSL/CPAL/Commons-Clause).
 
 | Nama | Versi | Lisensi | Dipakai oleh |
@@ -514,87 +603,65 @@ pemeriksa (tanpa keluarga GPL/SSPL/BUSL/CPAL/Commons-Clause).
 | zerovec-derive | 0.11.7 | Unicode-3.0 | kerangka desktop Tauri |
 | zlib-rs | 0.6.10 | Zlib | kerangka desktop Tauri |
 
-| allocator-api2 | 0.2.22 | MIT OR Apache-2.0 | bumpalo, hashbrown |
-| cassowary | 0.3.0 | MIT / Apache-2.0 | ratatui |
-| castaway | 0.2.4 | MIT | compact_str |
-| catui | 0.1.0 | MIT OR Apache-2.0 | cadiag-cli (git, commit 7baac8d) |
-| compact_str | 0.8.2 | MIT | ratatui |
-| crossterm_winapi | 0.9.1 | MIT | crossterm |
-| crossterm | 0.28.1 | MIT | catui, ratatui |
-| either | 1.19.0 | MIT OR Apache-2.0 | itertools |
-| errno | 0.3.15 | MIT OR Apache-2.0 | rustix, signal-hook-registry |
-| foldhash | 0.1.5 | Zlib | hashbrown, serde_json |
-| hashbrown | 0.15.5 | MIT OR Apache-2.0 | foldhash, indexmap, lru |
-| indoc | 2.0.9 | MIT OR Apache-2.0 | instability, ratatui, serde_json |
-| instability | 0.3.14 | MIT | ratatui |
-| itertools | 0.13.0 | MIT OR Apache-2.0 | indexmap, ratatui, unicode-truncate |
-| linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | rustix |
-| lru | 0.12.5 | MIT | ratatui |
-| paste | 1.0.15 | MIT OR Apache-2.0 | castaway, itertools, ratatui |
-| ratatui | 0.29.0 | MIT | catui |
-| redox_syscall | 0.5.18 | MIT | parking_lot_core |
-| rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | crossterm |
-| ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 | compact_str, zmij |
-| signal-hook-mio | 0.2.5 | MIT OR Apache-2.0 | crossterm |
-| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | signal-hook, tokio |
-| signal-hook | 0.3.18 | Apache-2.0/MIT | crossterm, signal-hook-mio, signal-hook-registry |
-| static_assertions | 1.1.0 | MIT OR Apache-2.0 | clap_builder, compact_str, dispatch2 |
-| strum_macros | 0.26.4 | MIT | strum |
-| strum | 0.26.3 | MIT | ratatui, strum_macros |
-| unicode-truncate | 1.1.0 | MIT OR Apache-2.0 | ratatui |
-| unicode-width | 0.1.14 | MIT OR Apache-2.0 | catui, clap_builder, ratatui |
-| unicode-width | 0.2.0 | MIT OR Apache-2.0 | catui, clap_builder, ratatui |
-| wasi | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | mio |
-| winapi-i686-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | winapi |
-| winapi-x86_64-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | winapi |
-| winapi | 0.3.9 | MIT/Apache-2.0 | crossterm, crossterm_winapi |
-| windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
-| windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
-| windows_i686_gnu | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
-| windows_i686_gnullvm | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
-| windows_i686_msvc | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
-| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
-| windows_x86_64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
-| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | windows-targets |
-| windows-sys | 0.59.0 | MIT OR Apache-2.0 | errno, jni, mio |
-| windows-targets | 0.52.6 | MIT OR Apache-2.0 | windows-sys |
-| base64ct | 1.8.3 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
-| block-buffer | 0.10.4 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| const-oid | 0.9.6 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
-| cpufeatures | 0.2.17 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| crypto-common | 0.1.7 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| curve25519-dalek | 4.1.4 | BSD-3-Clause | cadiag-agent/cadiag-proto (CD-038) |
-| curve25519-dalek-derive | 0.1.1 | MIT/Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| der | 0.7.10 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
-| digest | 0.10.7 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| ed25519 | 2.2.3 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
-| ed25519-dalek | 2.2.0 | BSD-3-Clause | cadiag-agent/cadiag-proto (CD-038) |
-| fiat-crypto | 0.2.9 | MIT OR Apache-2.0 OR BSD-1-Clause | cadiag-agent/cadiag-proto (CD-038) |
-| generic-array | 0.14.7 | MIT | cadiag-agent/cadiag-proto (CD-038) |
-| getrandom | 0.2.17 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| pkcs8 | 0.10.2 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
-| rand_core | 0.6.4 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| ring | 0.17.14 | Apache-2.0 AND ISC | cadiag-agent/cadiag-proto (CD-038) |
-| rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | cadiag-agent/cadiag-proto (CD-038) |
-| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| rustls-webpki | 0.103.17 | ISC | cadiag-agent/cadiag-proto (CD-038) |
-| sha2 | 0.10.9 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| signature | 2.2.0 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
-| spki | 0.7.3 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
-| subtle | 2.6.1 | BSD-3-Clause | cadiag-agent/cadiag-proto (CD-038) |
-| untrusted | 0.9.0 | ISC | cadiag-agent/cadiag-proto (CD-038) |
-| wasi | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
-| windows-sys | 0.52.0 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| windows-targets | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| windows_i686_gnu | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| windows_i686_gnullvm | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| windows_i686_msvc | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| windows_x86_64_gnullvm | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | cadiag-agent/cadiag-proto (CD-038) |
-| zeroize | 1.9.2 | Apache-2.0 OR MIT | cadiag-agent/cadiag-proto (CD-038) |
+### Paket kerangka desktop yang tidak terbangun di Windows/Linux (CD-055)
+
+Paket berikut ada di `apps/desktop/src-tauri/Cargo.lock` dan `cargo metadata`, tetapi
+**tidak ikut terbangun** pada dua target yang didukung (B4): `cargo tree --target
+x86_64-pc-windows-msvc` dan `cargo tree --target x86_64-unknown-linux-gnu` tidak
+memuatnya. Semuanya hanya untuk target lain (macOS/iOS, WASM, Redox) atau fitur yang
+tidak dipakai; lisensinya permisif dan dicatat di sini agar setiap paket di lock punya
+baris. `r-efi` (target UEFI saja) dicatat terpisah di bawah karena metadata-nya memuat
+opsi LGPL yang tidak dipilih.
+
+| Nama | Versi | Lisensi | Dipakai oleh |
+|---|---|---|---|
+| atomic-waker | 1.1.2 | Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| base64 | 0.21.7 | MIT OR Apache-2.0 | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| embed_plist | 1.2.2 | MIT OR Apache-2.0 | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| http-body | 1.1.0 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| http-body-util | 0.1.5 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| httparse | 1.10.1 | MIT OR Apache-2.0 | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| hyper | 1.13.1 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| hyper-util | 0.1.23 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| ipnet | 2.12.3 | MIT OR Apache-2.0 | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| libredox | 0.1.25 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| link-section | 0.19.5 | Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-cloud-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-core-data | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-core-image | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-core-location | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-core-text | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-core-video | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-exception-helper | 0.1.1 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-ui-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| objc2-web-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| redox_users | 0.5.3 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| reqwest | 0.13.6 | MIT OR Apache-2.0 | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| swift-rs | 1.0.9 | MIT OR Apache-2.0 | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| sync_wrapper | 1.0.3 | Apache-2.0 | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| tao-macros | 0.1.4 | MIT OR Apache-2.0 | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| tokio-util | 0.7.20 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| tower | 0.5.3 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| tower-http | 0.7.1 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| tower-layer | 0.3.3 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| tower-service | 0.3.3 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| tracing | 0.1.45 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| tracing-core | 0.1.37 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| try-lock | 0.2.5 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| want | 0.3.2 | MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| wasip2 | 1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| wasm-streams | 0.5.0 | MIT OR Apache-2.0 | target lain / tidak terbangun di Windows-Linux (CD-055) |
+| wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | target lain / tidak terbangun di Windows-Linux (CD-055) |
+
+- `r-efi` 5.3.0 dan 7.2.0: metadata menulis `MIT OR Apache-2.0 OR LGPL-2.1-or-later`;
+  lisensi yang dipilih adalah `MIT OR Apache-2.0` (opsi LGPL tidak dipakai). Crate ini
+  hanya untuk target UEFI, tidak terbangun di Windows/Linux, dan tidak diberi baris tabel
+  agar pemeriksa lisensi (yang menolak token GPL apa pun) tetap konsisten.
 
 ### Dependensi npm (langsung)
 
