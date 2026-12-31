@@ -393,7 +393,15 @@ pub fn sysfs(akar: &Path) -> Result<Vec<MentahBaterai>, Reason> {
     folder.sort();
     let mut hasil = Vec::new();
     for dir in folder {
-        let tipe = baca_teks(&dir.join("type")).unwrap_or_default();
+        let tipe = match baca_teks(&dir.join("type")) {
+            Some(t) => t,
+            None => {
+                return Err(alasan(format!(
+                    "berkas type di {} tidak terbaca; jenis power_supply tidak bisa dikenali",
+                    dir.display()
+                )));
+            }
+        };
         if !tipe.eq_ignore_ascii_case("battery") {
             continue;
         }
@@ -631,6 +639,18 @@ mod tests {
         let hasil = dari_daftar(&daftar);
         assert!(hasil.wear_percent.value().is_none());
         assert!(hasil.name.value().is_some(), "nama dari folder sysfs");
+        Ok(())
+    }
+
+    #[test]
+    fn sysfs_folder_tanpa_type_menjadi_galat() -> Result<(), Box<dyn std::error::Error>> {
+        let fx = Fixture::baru("tanpa-type")?;
+        fx.baterai("BAT0", &[])?;
+        let hasil = sysfs(&fx.akar);
+        let Err(galat) = hasil else {
+            panic!("type tidak terbaca tidak boleh menjadi daftar kosong");
+        };
+        assert!(galat.as_str().contains("type"), "{}", galat.as_str());
         Ok(())
     }
 

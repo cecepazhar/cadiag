@@ -45,7 +45,7 @@ pub fn tabel_smbios() -> Result<Vec<u8>, Reason> {
     let versi = std::fs::read(BERKAS_ENTRY)
         .ok()
         .and_then(|entry| versi_dari_entry(&entry))
-        .unwrap_or((3, 0));
+        .unwrap_or((0, 0));
     let panjang = u32::try_from(tabel.len())
         .map_err(|_| alasan("tabel DMI terlalu panjang untuk kepala SMBIOS"))?;
     let mut raw = vec![0u8, versi.0, versi.1, 0];

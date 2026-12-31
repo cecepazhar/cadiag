@@ -406,6 +406,8 @@ mod pdh {
         nilai: f64,
     }
 
+    // SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi pdh (pdh.h);
+    // semua panggilan hanya membaca counter performa.
     #[link(name = "pdh")]
     unsafe extern "system" {
         fn PdhOpenQueryW(
@@ -591,6 +593,8 @@ mod nvml {
     /// `NVML_DEVICE_NAME_BUFFER_SIZE` (nvml.h).
     const NVML_NAMA_MAKS: u32 = 96;
 
+    // SAFETY: tipe fungsi NVML berikut mengikuti tanda tangan nvml.h; pemanggilannya
+    // hanya dari pembungkus kecil berkomentar SAFETY yang memeriksa status.
     type FnInit = unsafe extern "system" fn() -> i32;
     type FnJumlah = unsafe extern "system" fn(*mut u32) -> i32;
     type FnIndeks = unsafe extern "system" fn(u32, *mut *mut c_void) -> i32;
@@ -606,6 +610,8 @@ mod nvml {
         pub celsius: f64,
     }
 
+    // SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi kernel32 (libloaderapi.h);
+    // pustaka NVML dimuat dari jalur resmi dan fungsi diambil namanya.
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn LoadLibraryW(nama: *const u16) -> *mut c_void;
@@ -730,7 +736,7 @@ mod nvml {
                 let nama = if status_nama == NVML_SUCCESS {
                     nama_dari_buf(&buf, i)
                 } else {
-                    format!("NVIDIA GPU #{i}")
+                    nama_tanpa_bacaan(i)
                 };
                 hasil.push(GpuNvml {
                     nama,
@@ -744,15 +750,11 @@ mod nvml {
         }
     }
 
-    /// Jalur kandidat `nvml.dll` sesuai dokumentasi NVML untuk Windows.
+    /// Jalur kandidat `nvml.dll`: System32 (driver DCH) lalu folder NVSMI
+    /// (driver standar). Nama telanjang tidak dipakai agar pencarian DLL
+    /// mengikuti direktori aplikasi tidak bisa membajak pemuatan.
     fn muat_modul() -> Option<*mut c_void> {
-        let mut kandidat: Vec<String> = vec!["nvml.dll".to_string()];
-        for akar in ["ProgramW6432", "ProgramFiles"] {
-            if let Ok(dasar) = std::env::var(akar) {
-                kandidat.push(format!("{dasar}\\NVIDIA Corporation\\NVSMI\\nvml.dll"));
-            }
-        }
-        for jalur in kandidat {
+        for jalur in kandidat_modul() {
             let lebar = lebar_utf16(&jalur);
             // SAFETY: jalur UTF-16 berakhiran NUL milik kita; LoadLibraryW hanya membacanya.
             let modul = unsafe { LoadLibraryW(lebar.as_ptr()) };
@@ -761,6 +763,39 @@ mod nvml {
             }
         }
         None
+    }
+
+    /// Daftar jalur kandidat `nvml.dll` dari variabel lingkungan yang diberikan.
+    pub(super) fn kandidat_modul_dari(
+        sysroot: Option<&str>,
+        program_w6432: Option<&str>,
+        program_files: Option<&str>,
+    ) -> Vec<String> {
+        let mut kandidat = Vec::new();
+        if let Some(dasar) = sysroot.map(str::trim).filter(|s| !s.is_empty()) {
+            kandidat.push(format!("{dasar}\\System32\\nvml.dll"));
+        }
+        for dasar in [program_w6432, program_files] {
+            if let Some(dasar) = dasar.map(str::trim).filter(|s| !s.is_empty()) {
+                let jalur = format!("{dasar}\\NVIDIA Corporation\\NVSMI\\nvml.dll");
+                if !kandidat.contains(&jalur) {
+                    kandidat.push(jalur);
+                }
+            }
+        }
+        kandidat
+    }
+
+    /// Kandidat `nvml.dll` pada mesin ini.
+    fn kandidat_modul() -> Vec<String> {
+        let sysroot = std::env::var("SystemRoot").ok();
+        let program_w6432 = std::env::var("ProgramW6432").ok();
+        let program_files = std::env::var("ProgramFiles").ok();
+        kandidat_modul_dari(
+            sysroot.as_deref(),
+            program_w6432.as_deref(),
+            program_files.as_deref(),
+        )
     }
 
     /// Alamat fungsi di modul, atau `None`.
@@ -772,13 +807,18 @@ mod nvml {
         (!p.is_null()).then_some(p)
     }
 
+    /// Nama pengganti yang jujur bila NVML tidak memberi nama GPU.
+    pub(super) fn nama_tanpa_bacaan(indeks: u32) -> String {
+        format!("GPU NVIDIA #{indeks} (nama tidak terbaca)")
+    }
+
     /// Nama GPU dari buffer `nvmlDeviceGetName` (ASCII berakhiran NUL).
-    fn nama_dari_buf(buf: &[u8], indeks: u32) -> String {
+    pub(super) fn nama_dari_buf(buf: &[u8], indeks: u32) -> String {
         let akhir = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
         let potong = buf.get(..akhir).unwrap_or(&[]);
         let nama = String::from_utf8_lossy(potong).trim().to_string();
         if nama.is_empty() {
-            format!("NVIDIA GPU #{indeks}")
+            nama_tanpa_bacaan(indeks)
         } else {
             nama
         }
@@ -1205,5 +1245,39 @@ mod tests {
         );
         assert_eq!(s.throttling.value().copied(), Some(false));
         Ok(())
+    }
+
+    #[test]
+    fn kandidat_nvml_memakai_system32_dan_bukan_nama_telanjang() {
+        let k = nvml::kandidat_modul_dari(Some(r"C:\Windows"), Some(r"C:\Program Files"), None);
+        assert_eq!(
+            k.first().map(String::as_str),
+            Some(r"C:\Windows\System32\nvml.dll")
+        );
+        assert_eq!(
+            k.len(),
+            2,
+            "folder ProgramFiles sama tidak diduplikasi: {k:?}"
+        );
+        assert!(
+            k.iter()
+                .all(|p| p.to_ascii_lowercase().contains("nvml.dll"))
+        );
+        assert!(
+            !k.iter().any(|p| p.eq_ignore_ascii_case("nvml.dll")),
+            "nama telanjang tidak boleh dipakai: {k:?}"
+        );
+        let kosong = nvml::kandidat_modul_dari(None, None, None);
+        assert!(kosong.is_empty());
+    }
+
+    #[test]
+    fn nama_gpu_tanpa_bacaan_tidak_mengarang_nama() {
+        let kosong = nvml::nama_dari_buf(&[0u8; 96], 2);
+        assert!(kosong.contains("#2"), "{kosong}");
+        assert!(kosong.contains("tidak terbaca"), "{kosong}");
+        assert!(!kosong.contains("GeForce"), "{kosong}");
+        let isi = b"NVIDIA GeForce RTX 3060\0";
+        assert_eq!(nvml::nama_dari_buf(isi, 0), "NVIDIA GeForce RTX 3060");
     }
 }

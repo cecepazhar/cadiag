@@ -46,7 +46,8 @@ pub(crate) struct BacaanHwmon {
 pub fn nama_chip(nama: &str) -> Option<&'static str> {
     match nama.trim() {
         "coretemp" => Some("CPU Intel (coretemp)"),
-        "k10temp" | "k8temp" => Some("CPU AMD (k10temp)"),
+        "k10temp" => Some("CPU AMD (k10temp)"),
+        "k8temp" => Some("CPU AMD (k8temp)"),
         "zenpower" => Some("CPU AMD (zenpower)"),
         "cpu_thermal" | "soc_thermal" => Some("CPU SoC (cpu_thermal)"),
         "acpitz" => Some("Zona termal ACPI (acpitz; bukan pengganti suhu CPU)"),

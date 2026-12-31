@@ -15,6 +15,8 @@ const TOKEN_QUERY: u32 = 0x0008;
 /// `TokenElevation` dari `winnt.h`: `TOKEN_ELEVATION { TokenIsElevated: u32 }`.
 const TOKEN_ELEVATION: u32 = 20;
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi advapi32 (securitybaseapi.h);
+// panggilannya ada di pembungkus kecil berkomentar SAFETY dan diuji.
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn OpenProcessToken(proses: Handle, akses: u32, token: *mut Handle) -> i32;
@@ -27,6 +29,8 @@ unsafe extern "system" {
     ) -> i32;
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi kernel32 (processthreadsapi.h);
+// hanya membaca pseudo-handle proses sendiri dan menutup handle.
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetCurrentProcess() -> Handle;

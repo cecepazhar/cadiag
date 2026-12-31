@@ -85,6 +85,8 @@ const BATAS_WAKTU_SMART: u32 = 10;
 /// (`ata::taskfile_*`, semua DATA-IN) dan tidak ada API tulis di crate ini.
 pub const AKSES_SMART: u32 = 0x8000_0000 | 0x4000_0000;
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi kernel32 (winbase.h);
+// semua panggilannya ada di pembungkus kecil berkomentar SAFETY dan diuji.
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn CreateFileW(

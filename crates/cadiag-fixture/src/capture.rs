@@ -46,6 +46,8 @@ const HKLM: Hkey = 0xFFFF_FFFF_8000_0002;
 #[cfg(not(target_pointer_width = "64"))]
 const HKLM: Hkey = 0x8000_0002;
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi kernel32 (winbase.h);
+// semua panggilannya ada di pembungkus kecil berkomentar SAFETY dan diuji.
 unsafe extern "system" {
     fn GetSystemFirmwareTable(sig: u32, id: u32, buf: *mut c_void, ukuran: u32) -> u32;
     fn CreateFileW(
@@ -71,6 +73,8 @@ unsafe extern "system" {
     fn GetComputerNameW(buf: *mut u16, ukuran: *mut u32) -> i32;
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi advapi32 (winreg.h);
+// panggilannya ada di pembungkus kecil berkomentar SAFETY.
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn RegOpenKeyExW(kunci: Hkey, sub: *const u16, opsi: u32, akses: u32, hasil: *mut Hkey) -> i32;
@@ -95,6 +99,8 @@ unsafe extern "system" {
     fn RegCloseKey(kunci: Hkey) -> i32;
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi iphlpapi (iphlpapi.h);
+// hanya dipakai untuk membaca adaptor jaringan.
 #[link(name = "iphlpapi")]
 unsafe extern "system" {
     fn GetAdaptersInfo(info: *mut u8, ukuran: *mut u32) -> u32;

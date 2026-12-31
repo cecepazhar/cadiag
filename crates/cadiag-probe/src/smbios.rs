@@ -97,11 +97,10 @@ pub fn urai_raw(raw: &[u8]) -> Result<Tabel, SmbiosError> {
     if dinyatakan < 4 {
         return Err(SmbiosError::PanjangTidakSah);
     }
-    let versi = raw.get(1..3).map(|v| {
-        (
-            v.first().copied().unwrap_or(0),
-            v.get(1).copied().unwrap_or(0),
-        )
+    let versi = raw.get(1..3).and_then(|v| {
+        let mayor = v.first().copied()?;
+        let minor = v.get(1).copied()?;
+        (mayor != 0 || minor != 0).then_some((mayor, minor))
     });
     let tersedia = raw.len().saturating_sub(PANJANG_KEPALA);
     let dipakai = dinyatakan.min(tersedia);

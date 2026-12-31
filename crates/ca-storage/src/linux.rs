@@ -44,6 +44,8 @@ struct AdminCmd {
     cdw10: [u32; 6],
 }
 
+// SAFETY: deklarasi FFI `ioctl` mengikuti tanda tangan libc Linux; panggilannya
+// ada di pembungkus kecil berkomentar SAFETY dan diuji di modul ini.
 unsafe extern "C" {
     fn ioctl(fd: c_int, permintaan: c_ulong, ...) -> c_int;
 }

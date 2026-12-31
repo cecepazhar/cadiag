@@ -86,7 +86,7 @@ pub fn baca_cpu() -> Result<Cpu, Reason> {
 
     Ok(Cpu {
         model,
-        vendor: Value::reported(cp.vendor.clone(), sumber("CPUID daun 0 (vendor string)")),
+        vendor: nilai_vendor(&cp.vendor),
         physical_cores,
         logical_cores,
         base_mhz,
@@ -106,6 +106,15 @@ pub fn baca_cpu() -> Result<Cpu, Reason> {
     })
 }
 
+/// Nilai vendor dari CPUID daun 0; teks kosong menjadi tidak tersedia.
+fn nilai_vendor(teks: &str) -> Value<String> {
+    if teks.trim().is_empty() {
+        Value::absent(alasan("CPUID daun 0 tidak melaporkan vendor string"))
+    } else {
+        Value::reported(teks.to_string(), sumber("CPUID daun 0 (vendor string)"))
+    }
+}
+
 /// Nilai soket dari SMBIOS tipe 4.
 fn nilai_soket(soket: Option<String>, ada_tabel: bool) -> Value<String> {
     match (soket, ada_tabel) {
@@ -118,6 +127,21 @@ fn nilai_soket(soket: Option<String>, ada_tabel: bool) -> Value<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vendor_kosong_menjadi_alasan() {
+        let kosong = nilai_vendor("  ");
+        assert!(kosong.value().is_none());
+        assert!(
+            kosong
+                .reason()
+                .is_some_and(|r| r.as_str().contains("vendor string")),
+            "alasan harus menyebut vendor string"
+        );
+        let ada = nilai_vendor("GenuineIntel");
+        assert_eq!(ada.value().map(String::as_str), Some("GenuineIntel"));
+        assert_eq!(ada.quality(), Some(cadiag_model::Quality::Reported));
+    }
 
     #[test]
     fn cpu_terbaca_dan_nilai_wajar() {

@@ -280,6 +280,8 @@ pub fn buka_situs_resmi() -> Result<(), Reason> {
     Ok(())
 }
 
+// SAFETY: tipe fungsi berikut mengikuti tanda tangan PawnIOLib.h; pemanggilannya
+// hanya dari pembungkus kecil berkomentar SAFETY yang memeriksa hasilnya.
 type FnBuka = unsafe extern "system" fn(*mut *mut c_void) -> i32;
 type FnMuat = unsafe extern "system" fn(*mut c_void, *const u8, usize) -> i32;
 type FnJalankan = unsafe extern "system" fn(
@@ -291,8 +293,11 @@ type FnJalankan = unsafe extern "system" fn(
     usize,
     *mut usize,
 ) -> i32;
+// SAFETY: tanda tangan `pawnio_close` mengikuti PawnIOLib.h.
 type FnTutup = unsafe extern "system" fn(*mut c_void) -> i32;
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi advapi32 (winreg.h);
+// RegGetValueW hanya membaca nilai string dari registry.
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn RegGetValueW(
@@ -306,6 +311,8 @@ unsafe extern "system" {
     ) -> i32;
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi kernel32 (libloaderapi.h);
+// pustaka dimuat dari folder PawnIO milik pengguna dan fungsi diambil namanya.
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn LoadLibraryW(nama: *const u16) -> *mut c_void;
@@ -313,6 +320,8 @@ unsafe extern "system" {
     fn FreeLibrary(modul: *mut c_void) -> i32;
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi shell32 (shellapi.h);
+// ShellExecuteW hanya dipanggil untuk membuka URL situs resmi atas kehendak pengguna.
 #[link(name = "shell32")]
 unsafe extern "system" {
     fn ShellExecuteW(
