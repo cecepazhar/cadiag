@@ -26,6 +26,11 @@
 //! sebenarnya selalu `min(permintaan, batas)`. Bila RAM kosong tidak lebih dari
 //! 1 GiB, uji menolak berjalan dengan alasan dua bahasa.
 //!
+//! Tahap 3 (CD-021): mesin audio FR-11 di [`audio`]: kanal kiri, kanan, sapuan
+//! nada, dan level mikrofon. Generator sinyal murni dapat diuji tanpa perangkat
+//! keras; integrasi `cpal` ada di [`audio::perangkat`] dan tidak pernah
+//! menyimpan suara ke disk.
+//!
 //! Aturan keamanan:
 //!
 //! - Hanya membaca RAM milik proses ini lewat `Vec<u8>`; tidak ada API yang
@@ -44,6 +49,7 @@
 
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
+pub mod audio;
 mod batas;
 #[cfg(target_os = "linux")]
 mod frekuensi_linux;

@@ -22,38 +22,119 @@ lisensinya.
 ### Dependensi Cargo
 
 | Nama | Versi | Lisensi | Dipakai oleh |
-|---|---|---|---|
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | miniz_oxide (lewat flate2) |
+| alsa-sys | 0.4.0 | MIT | alsa |
+| alsa | 0.11.0 | Apache-2.0/MIT | cpal |
 | anstyle | 1.0.15 | MIT OR Apache-2.0 | clap_builder |
+| autocfg | 1.5.2 | Apache-2.0 OR MIT | cadiag |
+| bitflags | 2.13.4 | MIT OR Apache-2.0 | cadiag |
+| block2 | 0.6.2 | MIT | objc2-core-foundation, objc2-foundation |
+| bumpalo | 3.20.4 | MIT OR Apache-2.0 | wasm-bindgen-macro-support |
+| bytes | 1.12.2 | MIT | cadiag |
+| cesu8 | 1.1.0 | Apache-2.0/MIT | jni |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | crc32fast (lewat flate2) |
-| clap | 4.6.10 | MIT OR Apache-2.0 | cadiag-cli |
 | clap_builder | 4.6.10 | MIT OR Apache-2.0 | clap |
 | clap_lex | 1.1.2 | MIT OR Apache-2.0 | clap_builder |
+| clap | 4.6.10 | MIT OR Apache-2.0 | cadiag-cli |
+| combine | 4.6.10 | MIT | jni |
+| coreaudio-rs | 0.14.2 | MIT/Apache-2.0 | cpal |
+| cpal | 0.17.3 | Apache-2.0 | cadiag-tests |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 | flate2 |
+| dasp_sample | 0.11.0 | MIT OR Apache-2.0 | cpal |
+| dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | objc2-core-audio, objc2-core-foundation |
+| equivalent | 1.0.3 | Apache-2.0 OR MIT | cadiag |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 | cadiag-proto |
+| futures-core | 0.3.34 | MIT OR Apache-2.0 | cadiag |
+| futures-task | 0.3.34 | MIT OR Apache-2.0 | cadiag |
+| futures-util | 0.3.34 | MIT OR Apache-2.0 | cadiag |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 | cadiag |
+| indexmap | 2.15.0 | Apache-2.0 OR MIT | cadiag |
 | itoa | 1.0.19 | MIT OR Apache-2.0 | serde_json (cadiag-proto, cadiag-cli; dev cadiag-model) |
+| jni-sys-macros | 0.4.1 | MIT OR Apache-2.0 | jni-sys |
+| jni-sys | 0.3.1 | MIT OR Apache-2.0 | jni, ndk, ndk-sys |
+| jni-sys | 0.4.1 | MIT OR Apache-2.0 | jni-sys |
+| jni | 0.21.1 | MIT/Apache-2.0 | cpal |
+| js-sys | 0.3.109 | MIT OR Apache-2.0 | cpal, wasm-bindgen-futures, web-sys |
+| libc | 0.2.192 | MIT OR Apache-2.0 | cadiag |
+| log | 0.4.35 | MIT OR Apache-2.0 | cadiag |
+| mach2 | 0.5.0 | BSD-2-Clause OR MIT OR Apache-2.0 | cpal |
 | memchr | 2.8.4 | Unlicense OR MIT | serde_json (cadiag-proto, cadiag-cli; dev cadiag-model) |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | flate2 |
+| ndk-context | 0.1.1 | MIT OR Apache-2.0 | cpal |
+| ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 | ndk |
+| ndk | 0.9.0 | MIT OR Apache-2.0 | cpal |
+| num_enum_derive | 0.7.7 | BSD-3-Clause OR MIT OR Apache-2.0 | num_enum |
+| num_enum | 0.7.7 | BSD-3-Clause OR MIT OR Apache-2.0 | ndk |
+| num-derive | 0.4.2 | MIT OR Apache-2.0 | cpal |
+| num-traits | 0.2.19 | MIT OR Apache-2.0 | cpal |
+| objc2-audio-toolbox | 0.3.2 | Zlib OR Apache-2.0 OR MIT | coreaudio-rs, cpal |
+| objc2-avf-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT | cpal |
+| objc2-core-audio-types | 0.3.2 | Zlib OR Apache-2.0 OR MIT | coreaudio-rs, cpal, objc2-audio-toolbox, objc2-core-audio |
+| objc2-core-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT | coreaudio-rs, cpal, objc2-audio-toolbox |
+| objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT | coreaudio-rs, cpal, objc2-audio-toolbox, objc2-core-audio, objc2-foundation |
+| objc2-encode | 4.1.0 | MIT | objc2 |
+| objc2-foundation | 0.3.2 | MIT | cpal, objc2-audio-toolbox, objc2-avf-audio, objc2-core-audio |
+| objc2 | 0.6.5 | MIT | block2, cpal, dispatch2, objc2-audio-toolbox, objc2-avf-audio, objc2-core-audio, objc2-core-audio-types, objc2-core-foundation, objc2-foundation |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | cadiag |
+| pkg-config | 0.3.34 | MIT OR Apache-2.0 | cadiag |
+| proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 | cadiag |
 | proc-macro2 | 1.0.113 | MIT OR Apache-2.0 | serde_derive |
 | quote | 1.0.47 | MIT OR Apache-2.0 | serde_derive |
-| serde | 1.0.230 | MIT OR Apache-2.0 | cadiag-model, cadiag-rules, cadiag-cli |
+| rustversion | 1.0.23 | MIT OR Apache-2.0 | num_enum, wasm-bindgen |
+| same-file | 1.0.6 | Unlicense/MIT | cadiag |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 | serde, serde_json |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 | serde (fitur derive) |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | cadiag-proto, cadiag-cli; uji cadiag-model, cadiag-rules (dev) |
+| serde | 1.0.230 | MIT OR Apache-2.0 | cadiag-model, cadiag-rules, cadiag-cli |
 | simd-adler32 | 0.3.10 | MIT | miniz_oxide (lewat flate2) |
+| slab | 0.4.12 | MIT | cadiag |
 | strsim | 0.11.1 | MIT | clap (suggestions) |
-| syn | 3.0.12 | MIT OR Apache-2.0 | serde_derive |
-| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | proc-macro2 |
-| zmij | 1.0.23 | MIT | serde_json |
 | syn | 2.0.119 | MIT OR Apache-2.0 | ts-rs-macros |
+| syn | 3.0.12 | MIT OR Apache-2.0 | serde_derive |
 | termcolor | 1.4.1 | Unlicense OR MIT | ts-rs-macros |
-| thiserror | 2.0.27 | MIT OR Apache-2.0 | ts-rs |
+| thiserror-impl | 1.0.69 | MIT OR Apache-2.0 | thiserror |
 | thiserror-impl | 2.0.27 | MIT OR Apache-2.0 | ts-rs / thiserror |
-| ts-rs | 12.0.1 | MIT | cadiag-model (fitur ts), cadiag-rules (fitur ts), cadiag-bindings |
+| thiserror | 1.0.69 | MIT OR Apache-2.0 | jni, ndk |
+| thiserror | 2.0.27 | MIT OR Apache-2.0 | ts-rs |
+| tokio | 1.55.1 | MIT | cadiag |
+| toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | cadiag |
+| toml_edit | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 | cadiag |
+| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | cadiag |
 | ts-rs-macros | 12.0.1 | MIT | ts-rs |
+| ts-rs | 12.0.1 | MIT | cadiag-model (fitur ts), cadiag-rules (fitur ts), cadiag-bindings |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | proc-macro2 |
+| walkdir | 2.5.1 | Unlicense/MIT | cadiag |
+| wasm-bindgen-futures | 0.4.82 | MIT OR Apache-2.0 | cpal |
+| wasm-bindgen-macro-support | 0.2.132 | MIT OR Apache-2.0 | wasm-bindgen-macro |
+| wasm-bindgen-macro | 0.2.132 | MIT OR Apache-2.0 | wasm-bindgen |
+| wasm-bindgen-shared | 0.2.132 | MIT OR Apache-2.0 | wasm-bindgen, wasm-bindgen-macro-support |
+| wasm-bindgen | 0.2.132 | MIT OR Apache-2.0 | cpal, js-sys, wasm-bindgen-futures, web-sys |
+| web-sys | 0.3.109 | MIT OR Apache-2.0 | cpal |
 | winapi-util | 0.1.11 | Unlicense OR MIT | termcolor (Windows) |
+| windows_aarch64_gnullvm | 0.42.2 | MIT OR Apache-2.0 | windows-targets |
+| windows_aarch64_msvc | 0.42.2 | MIT OR Apache-2.0 | windows-targets |
+| windows_i686_gnu | 0.42.2 | MIT OR Apache-2.0 | windows-targets |
+| windows_i686_msvc | 0.42.2 | MIT OR Apache-2.0 | windows-targets |
+| windows_x86_64_gnu | 0.42.2 | MIT OR Apache-2.0 | windows-targets |
+| windows_x86_64_gnullvm | 0.42.2 | MIT OR Apache-2.0 | windows-targets |
+| windows_x86_64_msvc | 0.42.2 | MIT OR Apache-2.0 | windows-targets |
+| windows-collections | 0.3.2 | MIT OR Apache-2.0 | cadiag |
+| windows-core | 0.62.2 | MIT OR Apache-2.0 | cadiag |
+| windows-future | 0.3.2 | MIT OR Apache-2.0 | cadiag |
+| windows-implement | 0.60.2 | MIT OR Apache-2.0 | cadiag |
+| windows-interface | 0.59.3 | MIT OR Apache-2.0 | cadiag |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 | windows-sys |
+| windows-numerics | 0.3.1 | MIT OR Apache-2.0 | cadiag |
+| windows-result | 0.4.1 | MIT OR Apache-2.0 | cadiag |
+| windows-strings | 0.5.1 | MIT OR Apache-2.0 | cadiag |
+| windows-sys | 0.45.0 | MIT OR Apache-2.0 | jni |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 | winapi-util (Windows) |
+| windows-targets | 0.42.2 | MIT OR Apache-2.0 | windows-sys |
+| windows-threading | 0.2.1 | MIT OR Apache-2.0 | cadiag |
+| windows | 0.62.2 | MIT OR Apache-2.0 | cadiag |
+| winnow | 1.0.5 | MIT | cadiag |
+| zmij | 1.0.23 | MIT | serde_json |
+|---|---|---|---|
 
 ### Dependensi Cargo kerangka desktop (`apps/desktop/src-tauri`)
 
@@ -362,3 +443,5 @@ pnpm ada di `pnpm-lock.yaml`. Patch CAUI ada di `patches/` (alasan lengkap dicat
 | tailwindcss | 4.3.5 | MIT | apps/desktop (dev) |
 | typescript | 6.0.3 | Apache-2.0 | packages/ui, apps/desktop (dev) |
 | vite | 8.4.6 | MIT | packages/ui, apps/desktop (dev) |
+
+

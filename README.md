@@ -716,6 +716,27 @@ cargo run -p cadiag-cli -- --lang en summary
   keluar 10 karena belum diimplementasikan. `?` (data utama kurang) dipetakan
   ke 1, bukan 0.
 
+## Mesin audio (cadiag-tests)
+
+`crates/cadiag-tests/src/audio` berisi mesin audio FR-11: nada kanal kiri,
+kanan, kedua kanal, sapuan nada, dan level mikrofon.
+
+- `sinyal` murni tanpa perangkat keras: `GeneratorNada` (sinus per kanal) dan
+  `GeneratorSapuan` (sapuan linear berdurasi tetap), plus `ukur_rms`,
+  `ukur_puncak`, `ukur_frekuensi` (persilangan nol berinterpolasi), dan
+  `hitung_level_mikrofon`/`AkumulatorLevel` (RMS, puncak, dBFS).
+- Batas keselamatan 02-Arsitektur bagian 5 ada di `penjaga::PenjagaAudio`:
+  volume awal 30% dan hitung mundur 3000 ms sebelum suara boleh dimulai.
+  `jalankan_uji` memakai penjaga itu dan melaporkan teks dua bahasa.
+- `perangkat` adalah integrasi `cpal` yang tipis: memilih konfigurasi dua
+  kanal, mengisi callback keluaran langsung dari generator, dan mengukur
+  mikrofon sebagai akumulasi RMS/puncak. Tidak ada buffer rekaman dan tidak
+  ada penulisan disk; suara hanya diproses di memori.
+- Uji `crates/cadiag-tests/tests/audio.rs` berjalan tanpa perangkat audio dan
+  membuktikan isolasi kanal, frekuensi nada, arah sapuan, batas 30%/3 detik,
+  serta level mikrofon. Uji `ketersediaan_perangkat_tidak_panic` hanya
+  melaporkan apakah sistem punya perangkat keluaran/masukan.
+
 ## Pemeriksaan
 
 ```sh
@@ -779,4 +800,5 @@ cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 MIT, lihat `LICENSE`. Dependensi pihak ketiga dicatat di
 `LICENSES-THIRD-PARTY.md` dan diperiksa otomatis. Dependensi npm langsung dicatat
-di bagian npm pada berkas yang sama.
+di bagian npm pada berkas yang sama. Mesin audio memakai `cpal` 0.17.3
+(Apache-2.0); daftar lengkap dependensi transitifnya ada di tabel.

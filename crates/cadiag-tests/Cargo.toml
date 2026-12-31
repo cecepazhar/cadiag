@@ -11,3 +11,4 @@ workspace = true
 [dependencies]
 cadiag-model = { path = "../cadiag-model" }
 cadiag-sensors = { path = "../cadiag-sensors" }
+cpal = "0.17.3"
