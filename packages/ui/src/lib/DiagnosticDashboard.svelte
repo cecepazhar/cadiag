@@ -12,12 +12,14 @@
     loading = false,
     error = null,
     onRefresh,
+    onScreenTest,
   }: {
     result: DiagnosticResult | null;
     locale: Locale;
     loading?: boolean;
     error?: string | null;
     onRefresh?: () => void;
+    onScreenTest?: () => void;
   } = $props();
 
   const health = $derived(result ? describeHealth(locale, result.penilaian) : null);
@@ -32,11 +34,18 @@
         {loading ? t(locale, 'scanning') : t(locale, 'subtitle')}
       </p>
     </div>
-    {#if onRefresh}
-      <Button variant="secondary" size="sm" disabled={loading} onclick={onRefresh}>
-        {loading ? t(locale, 'scanning') : t(locale, 'refresh')}
-      </Button>
-    {/if}
+    <div class="flex items-center gap-2">
+      {#if onScreenTest}
+        <span class="inline-flex" data-testid="screen-test-open">
+          <Button variant="secondary" size="sm" onclick={onScreenTest}>{t(locale, 'screenTestOpen')}</Button>
+        </span>
+      {/if}
+      {#if onRefresh}
+        <Button variant="secondary" size="sm" disabled={loading} onclick={onRefresh}>
+          {loading ? t(locale, 'scanning') : t(locale, 'refresh')}
+        </Button>
+      {/if}
+    </div>
   </div>
 
   <div class="min-h-0 flex-1 overflow-y-auto p-4">

@@ -1,10 +1,12 @@
 export { default as DiagnosticDashboard } from './DiagnosticDashboard.svelte';
 export { default as HealthCard } from './HealthCard.svelte';
+export { default as ScreenTest } from './ScreenTest.svelte';
 export { default as SectionPanel } from './SectionPanel.svelte';
 export { default as TitleBar } from './TitleBar.svelte';
 export { default as ValueView } from './ValueView.svelte';
 export * from './format.js';
 export * from './i18n.js';
+export * from './screen-test.js';
 export * from './snapshot-view.js';
 export * from './types.js';
 export type {

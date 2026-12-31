@@ -768,9 +768,10 @@ Tahap 3 menambah `packages/ui` dan `apps/desktop` (FR-50, 02-Arsitektur bagian 2
   pada paket rilis 1.0.0.
 - Kerangka Tauri hanya memasang izin jendela yang dipakai bilah judul frameless:
   `allow-start-dragging`, `allow-minimize`, `allow-toggle-maximize`,
-  `allow-close`, `allow-is-maximized`. Tidak ada plugin Tauri. Satu-satunya
-  perintah (`snapshot`) menjalankan `cadiag-engine` dengan `probe_tahap2()` dan
-  `cadiag-rules`, lalu mengembalikan snapshot nyata + penilaian.
+  `allow-close`, `allow-is-maximized`. Tidak ada plugin Tauri. Pada CD-025
+  satu-satunya perintah adalah `snapshot` (menjalankan `cadiag-engine` dengan
+  `probe_tahap2()` dan `cadiag-rules`, lalu mengembalikan snapshot nyata +
+  penilaian); CD-027 menambah perintah tes layar.
 - `apps/desktop/src-tauri` adalah ruang kerja Cargo sendiri (bukan anggota ruang
   kerja akar) agar dependensi GUI tidak memengaruhi penerbitan crate. Perintah
   pemeriksaannya memakai `--manifest-path apps/desktop/src-tauri/Cargo.toml`.
@@ -794,6 +795,39 @@ cargo run -p cadiag-bindings -- --check packages/ui/src/lib/bindings
 # Kerangka Tauri (butuh frontend sudah dibangun ke apps/desktop/build)
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+## Tes layar penuh (CD-027)
+
+FR-10: warna solid, gradasi, kebocoran cahaya, dan gerak di monitor pilihan.
+
+| Bagian | Isi |
+|---|---|
+| `packages/ui/src/lib/screen-test.ts` | Logika murni: urutan 16 pola (8 solid, 4 gradasi, 3 kebocoran, 1 gerak), konversi `#RRGGBB` ke RGB, gradasi linear 0–255, penggabungan monitor OS + EDID, tombol pintas, posisi blok gerak |
+| `packages/ui/src/lib/ScreenTest.svelte` | Layar siap dengan peringatan fotosensitif + kotak konfirmasi, pemilih monitor, pola layar penuh tanpa transformasi/zoom CSS |
+| `apps/desktop/src/routes/tes-layar` | Rute `/tes-layar`; tombol "Tes layar" di dasbor |
+| `apps/desktop/src-tauri/src/layar.rs` | Perintah `screen_monitors`, `screen_fullscreen`, `screen_windowed`, `screen_status`; layar penuh native di monitor pilihan, indeks di luar daftar ditolak |
+| `apps/desktop/scripts/verifikasi-tes-layar.mjs` | Verifikasi otomatis Windows: menjalankan exe, mengendalikan WebView2 lewat CDP, membandingkan piksel tangkapan layar tiap pola, menguji Esc dan dua monitor, tangkapan layar OS opsional |
+
+- Jendela dibuat di `setup` (`create: false` di `tauri.conf.json`) dengan argumen
+  WebView2 `--force-color-profile=srgb` agar pola tes tidak dikonversi profil ICC
+  monitor (tanpa itu, monitor sekunder mengubah `#FF0000` menjadi `rgb(214,21,0)`).
+- Esc selalu keluar dari tes layar dan mengembalikan jendela ke mode biasa; panah
+  kiri/kanan mengganti pola. Tidak ada CSS `transform` atau `zoom`; pola
+  memenuhi ukuran fisik layar penuh 1:1.
+- Nama monitor EDID hanya ditampilkan bila resolusi OS unik dan tepat satu EDID
+  cocok; selain itu label memakai nomor monitor agar tidak menebak identitas.
+- Fitur Cargo `cdp-test` di kerangka Tauri (hanya untuk verifikasi; tidak ikut
+  build rilis biasa) meneruskan `CADIAG_CDP_PORT` ke WebView2 agar skrip CDP bisa
+  terpasang. Build rilis normal memakai `--features custom-protocol` saja.
+- Tidak ada dependensi npm atau Cargo baru untuk CD-027.
+
+```sh
+# Verifikasi nyata (butuh build release dengan fitur cdp-test)
+cargo build --release --features custom-protocol,cdp-test \
+  --manifest-path apps/desktop/src-tauri/Cargo.toml
+node apps/desktop/scripts/verifikasi-tes-layar.mjs \
+  --exe target/release/cadiag-desktop.exe --out <folder-tangkapan> [--os-capture]
 ```
 
 ## Lisensi

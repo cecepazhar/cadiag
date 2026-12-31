@@ -29,7 +29,33 @@ test('perintah frontend memanggil perintah Rust yang terdaftar', () => {
   assert.match(client, /invoke<DiagnosticResult>\('snapshot'\)/);
   const lib = read(join(desktop, 'src-tauri/src/lib.rs'));
   assert.match(lib, /fn snapshot\(\)/);
-  assert.match(lib, /generate_handler!\[snapshot\]/);
+  assert.match(lib, /generate_handler!\[/);
+  for (const nama of ['snapshot', 'layar::screen_monitors', 'layar::screen_fullscreen', 'layar::screen_windowed', 'layar::screen_status']) {
+    assert.ok(lib.includes(nama), `handler ${nama} terdaftar`);
+  }
+  for (const nama of ['screen_monitors', 'screen_fullscreen', 'screen_windowed', 'screen_status']) {
+    assert.ok(client.includes(`'${nama}'`), `frontend memanggil ${nama}`);
+  }
+});
+
+test('tes layar penuh tersambung ke rute desktop, tanpa transformasi atau zoom CSS', () => {
+  const page = read(join(desktop, 'src/routes/+page.svelte'));
+  assert.match(page, /goto\('\/tes-layar'\)/);
+  const route = read(join(desktop, 'src/routes/tes-layar/+page.svelte'));
+  assert.match(route, /<ScreenTest/);
+  assert.match(route, /onRequestFullscreen=\{enterScreenTest\}/);
+  assert.match(route, /onRestoreWindow=\{leaveScreenTest\}/);
+  assert.match(route, /<TitleBar/);
+
+  const komponen = read(join(root, 'packages/ui/src/lib/ScreenTest.svelte'));
+  assert.doesNotMatch(komponen, /(^|[^\w-])(transform|zoom)\s*:/i, 'pola tidak boleh memakai CSS transform/zoom');
+  assert.match(komponen, /data-testid="peringatan-fotosensitif"/);
+  assert.match(komponen, /konfirmasi-fotosensitif/);
+  assert.match(komponen, /aksiTombol\(e\.key, status\)/);
+  assert.match(komponen, /requestAnimationFrame/);
+
+  const screenLogic = read(join(root, 'packages/ui/src/lib/screen-test.ts'));
+  assert.doesNotMatch(screenLogic, /(^|[^\w-])(transform|zoom)\s*:/i, 'logika layar tidak boleh memakai transform/zoom');
 });
 
 test('tidak ada data tiruan di layar desktop', () => {
