@@ -617,5 +617,12 @@ pnpm ada di `pnpm-lock.yaml`. Patch CAUI ada di `patches/` (alasan lengkap dicat
 | typescript | 6.0.3 | Apache-2.0 | packages/ui, apps/desktop (dev) |
 | vite | 8.4.6 | MIT | packages/ui, apps/desktop (dev) |
 
+### Alat paket (bukan dependensi; tidak ditanam atau ikut didistribusikan)
+
+| Nama | Versi | Lisensi | Dipakai oleh |
+|---|---|---|---|
+| NSIS (Nullsoft Scriptable Install System) | 3.13 | zlib/libpng | Bundler Tauri v2 membuat `CADiag_0.1.0_x64-setup.exe`; Tauri mengunduhnya ke cache pengguna (`%LOCALAPPDATA%\tauri`), tidak dipasang ke sistem dan tidak ada berkasnya di repo |
+| WiX Toolset | 3.14 | MS-RL | `crates/cadiag-agent/packaging/windows/build-msi.ps1` (candle/light, WixUtilExtension) membuat MSI agen; diambil dari folder alat yang diberikan pemanggil (di PC pembangun: cache pengguna), tidak dipasang ke sistem |
+
 
 

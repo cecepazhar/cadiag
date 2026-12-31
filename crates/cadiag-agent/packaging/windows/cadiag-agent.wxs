@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  WiX v3 source for the silent per-machine MSI of the CADiag agent (FR-55).
+
+  Installs "%ProgramFiles%\CADiag\Agent\cadiag.exe" and registers the Windows
+  service CADiagAgent ("<cadiag.exe>" agent run, account NT AUTHORITY\LocalService,
+  automatic start). The data folder %ProgramData%\CADiag\agent is created and
+  limited to Administrators (full) and LocalService (modify), mirroring
+  install-service.ps1. No driver, no WinRing0, no service is started by the
+  build; the service starts on install (ServiceControl Start="install").
+
+  Build: see build-msi.ps1 (candle + light from WiX v3.14, x64).
+  Silent install (owner, elevated):  msiexec /i cadiag-agent-<ver>-x64.msi /qn
+  Silent uninstall:                  msiexec /x cadiag-agent-<ver>-x64.msi /qn
+  Uninstall stops and removes the service and keeps agent data.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+  <Product Id="*"
+           Name="CADiag Agent"
+           Language="1033"
+           Version="0.1.0"
+           Manufacturer="Fathforce"
+           UpgradeCode="8260FBC5-8885-407C-A7FD-F2BB659827D3">
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Platform="x64"
+             Manufacturer="Fathforce"
+             Description="CADiag agent: read-only hardware diagnostics reporter (Agen CADiag: pelapor diagnostik perangkat keras hanya-baca)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of CADiag Agent is already installed. (Versi CADiag Agent yang lebih baru sudah terpasang.)" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="CADIAGFOLDER" Name="CADiag">
+          <Directory Id="AGENTFOLDER" Name="Agent">
+            <Component Id="AgentBinary" Guid="190D3A88-079A-4443-AA00-7FFE871862C2">
+              <File Id="CadiagExe"
+                    Name="cadiag.exe"
+                    Source="$(var.CadiagExe)"
+                    KeyPath="yes" />
+              <ServiceInstall Id="AgentServiceInstall"
+                              Name="CADiagAgent"
+                              DisplayName="CADiag Agent"
+                              Description="CADiag agent: read-only hardware diagnostics reporter (pelapor diagnostik perangkat keras hanya-baca)"
+                              Arguments="agent run"
+                              Type="ownProcess"
+                              Start="auto"
+                              Account="LocalService"
+                              ErrorControl="normal"
+                              Vital="yes"
+                              Interactive="no" />
+              <ServiceControl Id="AgentServiceControl"
+                              Name="CADiagAgent"
+                              Start="install"
+                              Stop="both"
+                              Remove="uninstall"
+                              Wait="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="CommonAppDataFolder">
+        <Directory Id="DATAFOLDER" Name="CADiag">
+          <Directory Id="AGENTDATAFOLDER" Name="agent">
+            <Component Id="AgentDataFolder" Guid="6FEFC73F-9A36-4B99-AA3E-DB20D568442E">
+              <CreateFolder>
+                <util:PermissionEx User="Administrators" GenericAll="yes" />
+                <util:PermissionEx User="LocalService" GenericRead="yes" GenericWrite="yes" GenericExecute="yes" />
+              </CreateFolder>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Agent" Title="CADiag Agent" Level="1">
+      <ComponentRef Id="AgentBinary" />
+      <ComponentRef Id="AgentDataFolder" />
+    </Feature>
+  </Product>
+</Wix>

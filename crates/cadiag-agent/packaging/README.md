@@ -47,10 +47,43 @@ sudo ./uninstall-service.sh --purge  # also removes data and user
   agent data folder, `PrivateTmp=yes`, `ProtectKernel*`, `RestrictAddressFamilies`,
   `RestrictNamespaces`, `MemoryDenyWriteExecute`, `SystemCallFilter=@system-service`.
 
+## Windows MSI (silent)
+
+`windows/cadiag-agent.wxs` (WiX v3) and `windows/build-msi.ps1` build
+`cadiag-agent-0.1.0-x64.msi`. The MSI is per-machine, has no UI pages, and:
+
+- installs `%ProgramFiles%\CADiag\Agent\cadiag.exe` (no driver, no WinRing0);
+- registers the service `CADiagAgent` with command line
+  `"<cadiag.exe>" agent run`, account `NT AUTHORITY\LocalService`, automatic
+  start, started on install and stopped/removed on uninstall;
+- creates `%ProgramData%\CADiag\agent` limited to `Administrators` (full) and
+  `LocalService` (modify), matching `install-service.ps1`.
+
+Build (needs WiX v3.14 `candle.exe`/`light.exe`; the script installs nothing):
+
+```powershell
+.\build-msi.ps1 -BinaryPath C:\Path\To\cadiag.exe -WixToolsDir C:\Path\To\WixTools314
+```
+
+Silent install/uninstall as the machine owner from an elevated prompt:
+
+```powershell
+msiexec /i cadiag-agent-0.1.0-x64.msi /qn
+msiexec /i cadiag-agent-0.1.0-x64.msi /l*v install.log /qn   # with log
+msiexec /x cadiag-agent-0.1.0-x64.msi /qn                   # keeps data
+```
+
+Differences from `install-service.ps1`: the MSI keeps agent data on uninstall
+(no `-RemoveData` equivalent) and does not set `sc.exe failure` recovery
+actions (5 s / 30 s / 60 s); use `install-service.ps1` when recovery actions
+are required.
+
 ## Validation
 
 The unit file and shell scripts are checked statically by the CORE test
 `crates/cadiag-agent/tests/kemasan_layanan.rs`; Windows PowerShell scripts are
 parsed with the PowerShell AST parser without executing them (`bash -n` for
-Linux scripts). Full install/uninstall on real Windows Service Manager and
-systemd is a target-machine owner step.
+Linux scripts). The MSI definition `cadiag-agent.wxs` and `build-msi.ps1` are
+checked the same static way (service name, arguments, account, data folder
+ACLs, no driver, no owner paths); installing the MSI or the service is a
+target-machine owner step.
