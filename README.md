@@ -111,6 +111,35 @@ masuk lewat `HasilUji`; uji yang belum dijalankan dilewati dan tidak memaksa
 `?`. Aturan disk mengikuti `bus`: NVMe dinilai dengan aturan NVMe, SATA dengan
 aturan SATA, bus lain (termasuk `usb`) belum punya aturan sehingga menjadi `?`.
 
+## Perbandingan snapshot (CD-032)
+
+`cadiag_rules::bandingkan_snapshot(&sebelum, &sesudah)` membandingkan dua
+snapshot tanpa OS, jam, atau I/O (02-Arsitektur bagian 2). Hasilnya
+`Perbandingan` berisi daftar `Perubahan` (`bagian`, `jalur`, `jenis`,
+`sebelum`, `sesudah`) dengan jenis `Komponen` atau `Keausan`; label keduanya
+tersedia dalam Bahasa Indonesia dan Inggris.
+
+- Sampul snapshot (`taken_at`, `tool_version`, `elevated`, `machine_id`) tidak
+  dianggap perubahan.
+- Nilai bergerak tidak dianggap perubahan (03-Data-Protokol-Keamanan bagian 2):
+  seluruh bagian `sensors` (suhu, kipas, tegangan, throttling),
+  `battery.power_rate_mw`, `storage.disks[*].temperature_c`,
+  `storage.disks[*].power_on_hours`,
+  `ports.network_adapters[*].link_speed_mbps`,
+  `ports.usb_devices[*].speed_mbps`, dan `ports.pci_devices[*].link_speed`.
+- Perubahan komponen misalnya `ram.total_bytes`,
+  `ram.slots[1].size_bytes`, `storage.disks[0].model`, dan
+  `storage.disks[0].firmware`.
+- Perubahan keausan misalnya `battery.wear_percent`, `battery.cycles`, dan
+  `storage.disks[0].percentage_used`.
+- Bagian yang tidak tersedia pada salah satu snapshot dilewati; kolom yang
+  tidak ada di satu sisi karena beda versi skema juga dilewati.
+
+Fixture uji ada di `fixtures/riwayat/` (`sebelum.json`, `sesudah.json`,
+`bergerak.json`). Uji `crates/cadiag-rules/tests/banding.rs` membuktikan
+penggantian RAM dan disk terdeteksi tepat, sedangkan snapshot yang hanya
+berubah nilai bergeraknya dianggap sama.
+
 ## Fixture dan penyamar data
 
 `crates/cadiag-fixture` menangkap data mentah PC pengembang lalu menyamarkannya:

@@ -84,7 +84,7 @@ lisensinya.
 | same-file | 1.0.6 | Unlicense/MIT | cadiag |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 | serde, serde_json |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 | serde (fitur derive) |
-| serde_json | 1.0.157 | MIT OR Apache-2.0 | cadiag-proto, cadiag-cli; uji cadiag-model, cadiag-rules (dev) |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | cadiag-proto, cadiag-cli, cadiag-rules; uji cadiag-model |
 | serde | 1.0.230 | MIT OR Apache-2.0 | cadiag-model, cadiag-rules, cadiag-cli |
 | simd-adler32 | 0.3.10 | MIT | miniz_oxide (lewat flate2) |
 | slab | 0.4.12 | MIT | cadiag |

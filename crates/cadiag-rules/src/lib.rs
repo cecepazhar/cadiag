@@ -27,10 +27,12 @@
 #![forbid(unsafe_code)]
 
 mod aturan;
+mod banding;
 mod penilaian;
 mod teks;
 
 pub use aturan::{ATURAN, Ambang, Aturan, Bacaan, cari, semua_aturan};
+pub use banding::{JenisPerubahan, Perbandingan, Perubahan, bandingkan_snapshot, jenis_jalur};
 pub use penilaian::{
     HasilUji, Kekosongan, Nilai, NilaiSumber, Penilaian, Temuan, nilai_kesehatan, nilai_snapshot,
 };
