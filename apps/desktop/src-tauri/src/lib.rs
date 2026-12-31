@@ -5,6 +5,7 @@
 //! berkas ID mesin cadangan di folder data pengguna (bila SMBIOS tidak berguna),
 //! dan tidak ada perintah bebas: hanya `snapshot` yang hanya membaca.
 
+mod layar;
 mod machine;
 mod waktu;
 
@@ -49,12 +50,91 @@ async fn snapshot() -> Result<HasilDesktop, String> {
         .map_err(|e| format!("gagal menjalankan pemeriksaan: {e}"))?
 }
 
+/// Argumen WebView2 tetap: matikan komponen UI bawaan Edge dan paksa profil
+/// warna sRGB agar pola tes layar tidak dikonversi oleh profil ICC monitor.
+/// Tanpa paksaan sRGB, monitor dengan profil lebar mengubah `#FF0000` menjadi
+/// nilai lain di tangkapan layar (terukur rgb(214,21,0) pada monitor sekunder).
+const ARGUMEN_WEBVIEW: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --force-color-profile=srgb";
+
+/// Argumen WebView2 tambahan untuk verifikasi CDP lokal; hanya dipakai dengan
+/// fitur Cargo `cdp-test` dan env `CADIAG_CDP_PORT`. Port harus angka 1–65535.
+#[cfg(any(feature = "cdp-test", test))]
+fn argumen_cdp(port: &str) -> Option<String> {
+    let port = port.trim();
+    if port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let nomor: u32 = port.parse().ok()?;
+    if nomor == 0 || nomor > 65_535 {
+        return None;
+    }
+    Some(format!("{ARGUMEN_WEBVIEW} --remote-debugging-port={nomor}"))
+}
+
 /// Titik masuk aplikasi desktop.
 pub fn run() {
     let hasil = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![snapshot])
+        .setup(|app| {
+            let conf = app.config().app.windows.first().cloned().ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "konfigurasi jendela utama tidak ada",
+                )
+            })?;
+            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?
+                .additional_browser_args(ARGUMEN_WEBVIEW);
+            #[cfg(feature = "cdp-test")]
+            let builder = match std::env::var("CADIAG_CDP_PORT")
+                .ok()
+                .and_then(|port| argumen_cdp(&port).map(|args| (port, args)))
+            {
+                Some((port, args)) => builder.additional_browser_args(&args).data_directory(
+                    std::env::temp_dir().join(format!("cadiag-cdp-{}", port.trim())),
+                ),
+                None => builder,
+            };
+            builder.build()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            snapshot,
+            layar::screen_monitors,
+            layar::screen_fullscreen,
+            layar::screen_windowed,
+            layar::screen_status
+        ])
         .run(tauri::generate_context!());
     if let Err(e) = hasil {
         eprintln!("cadiag: gagal menjalankan jendela: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::argumen_cdp;
+
+    #[test]
+    fn argumen_cdp_hanya_menerima_port_sah() {
+        let sah = argumen_cdp("9333");
+        assert!(sah.is_some());
+        if let Some(a) = sah {
+            assert!(a.contains("--remote-debugging-port=9333"), "argumen: {a}");
+            assert!(a.contains("--disable-features=msWebOOUI"), "argumen: {a}");
+            assert!(a.contains("--force-color-profile=srgb"), "argumen: {a}");
+        }
+        assert!(argumen_cdp(" 9333 ").is_some());
+        assert!(argumen_cdp("0").is_none());
+        assert!(argumen_cdp("65536").is_none());
+        assert!(argumen_cdp("").is_none());
+        assert!(argumen_cdp("92a").is_none());
+        assert!(argumen_cdp("--headless").is_none());
+        assert!(argumen_cdp("123456").is_none());
+    }
+
+    #[test]
+    fn argumen_webview_memaksa_srgb_dan_tanpa_port_debug() {
+        assert!(super::ARGUMEN_WEBVIEW.contains("--force-color-profile=srgb"));
+        assert!(!super::ARGUMEN_WEBVIEW.contains("--remote-debugging-port"));
     }
 }

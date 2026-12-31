@@ -158,6 +158,62 @@ export const STRINGS = {
   fieldOccurredAt: { id: 'Waktu kejadian', en: 'Occurred at' },
   fieldCode: { id: 'Kode', en: 'Code' },
   fieldSource: { id: 'Sumber', en: 'Source' },
+
+  screenTestOpen: { id: 'Tes layar', en: 'Screen test' },
+  screenTestTitle: { id: 'Tes layar penuh', en: 'Fullscreen screen test' },
+  screenTestIntro: {
+    id: 'Periksa warna solid, gradasi, kebocoran cahaya, dan gerak di monitor pilihan. Setiap pola memenuhi layar penuh pada ukuran fisik piksel, tanpa transformasi atau zoom CSS.',
+    en: 'Check solid colours, gradients, backlight bleed, and motion on the selected monitor. Each pattern fills the full screen at physical pixel size, without CSS transforms or zoom.',
+  },
+  screenPhotoWarningTitle: { id: 'Peringatan pengguna fotosensitif', en: 'Photosensitivity warning' },
+  screenPhotoWarningBody: {
+    id: 'Tes ini menampilkan warna terang, cahaya berkedip, dan pola bergerak yang dapat memicu kejang atau ketidaknyamanan pada pengguna fotosensitif. Jangan lanjutkan bila Anda memiliki riwayat epilepsi fotosensitif atau sensitivitas cahaya. Berhenti segera bila merasa tidak nyaman. Tekan Esc kapan saja untuk keluar.',
+    en: 'This test shows bright colours, flashing light, and moving patterns that can trigger seizures or discomfort in photosensitive users. Do not continue if you have a history of photosensitive epilepsy or light sensitivity. Stop immediately if you feel unwell. Press Esc at any time to exit.',
+  },
+  screenPhotoConfirm: {
+    id: 'Saya sudah membaca peringatan dan ingin melanjutkan',
+    en: 'I have read the warning and want to continue',
+  },
+  screenMonitorSection: { id: 'Monitor', en: 'Monitor' },
+  screenMonitorSelectLabel: { id: 'Pilih monitor untuk tes', en: 'Choose the monitor for the test' },
+  screenMonitorOne: { id: 'Satu monitor terdeteksi dan akan dipakai.', en: 'One monitor detected and will be used.' },
+  screenMonitorMany: {
+    id: 'Beberapa monitor terdeteksi. Pilih monitor yang akan diuji.',
+    en: 'Multiple monitors detected. Choose the monitor to test.',
+  },
+  screenMonitorNone: { id: 'Tidak ada monitor yang terdeteksi.', en: 'No monitors detected.' },
+  screenMonitorPrimary: { id: 'utama', en: 'primary' },
+  screenMonitorEdidNone: { id: 'nama EDID tidak tersedia', en: 'EDID name unavailable' },
+  screenMonitorSource: {
+    id: 'Daftar diambil dari monitor OS; nama dari EDID snapshot bila resolusinya cocok.',
+    en: 'The list comes from OS monitors; names come from the snapshot EDID when the resolution matches.',
+  },
+  screenNoScaling: {
+    id: 'Layar penuh 1:1 ukuran fisik piksel: tidak ada transformasi atau zoom CSS yang mengubah warna.',
+    en: 'Fullscreen 1:1 physical pixel size: no CSS transform or zoom alters colours.',
+  },
+  screenEscAlways: {
+    id: 'Esc selalu keluar dari tes layar, kapan pun.',
+    en: 'Esc always exits the screen test, at any time.',
+  },
+  screenStart: { id: 'Mulai tes layar', en: 'Start screen test' },
+  screenExit: { id: 'Keluar (Esc)', en: 'Exit (Esc)' },
+  screenNotDesktop: {
+    id: 'Tes layar hanya tersedia di aplikasi desktop',
+    en: 'The screen test is only available in the desktop app',
+  },
+  screenPreparing: { id: 'Menyiapkan tes layar…', en: 'Preparing the screen test…' },
+  screenPrepareError: { id: 'Gagal menyiapkan tes layar', en: 'Failed to prepare the screen test' },
+  screenFullscreenError: { id: 'Gagal masuk layar penuh', en: 'Failed to enter fullscreen' },
+  screenPatternHint: { id: '←/→ ganti pola · Esc keluar', en: '←/→ change pattern · Esc exits' },
+  screenNext: { id: 'Pola berikutnya', en: 'Next pattern' },
+  screenDoneTitle: { id: 'Tes layar selesai', en: 'Screen test complete' },
+  screenDoneBody: {
+    id: 'Semua pola sudah ditampilkan di monitor pilihan. Periksa layar dari dekat untuk bercak, garis, atau kebocoran cahaya sebelum menutup.',
+    en: 'All patterns have been shown on the selected monitor. Inspect the screen closely for spots, lines, or backlight bleed before closing.',
+  },
+  screenDoneAgain: { id: 'Ulangi tes', en: 'Run the test again' },
+  screenDoneBack: { id: 'Kembali ke dasbor', en: 'Back to dashboard' },
 } as const satisfies Record<string, TextPair>;
 
 export type TextKey = keyof typeof STRINGS;

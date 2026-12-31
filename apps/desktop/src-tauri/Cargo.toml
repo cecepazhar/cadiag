@@ -12,6 +12,9 @@ description = "Kerangka desktop CADiag: Tauri v2 dengan izin jendela minimal."
 # Mode produksi: sajikan frontend dari aset tertanam (`frontendDist`), bukan devUrl.
 # `pnpm tauri build` menyalakannya otomatis; build manual memakai --features custom-protocol.
 custom-protocol = ["tauri/custom-protocol"]
+# Hanya untuk verifikasi otomatis lokal: meneruskan port DevTools WebView2 dari
+# env `CADIAG_CDP_PORT` ke jendela utama. Tidak dipakai di build rilis biasa.
+cdp-test = []
 
 [lints.clippy]
 # Aturan AGENTS.md 10: tidak ada unwrap, expect, atau indexing tanpa pemeriksaan.

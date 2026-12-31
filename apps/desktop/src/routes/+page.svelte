@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { goto } from '$app/navigation';
   import { Button } from '@cecepazhar/caui';
   import { DiagnosticDashboard, TitleBar, t, type DiagnosticResult, type Locale } from '@cadiag/ui';
   import { closeWindow, fetchSnapshot, isTauri, minimizeWindow, toggleMaximizeWindow } from '$lib/desktop';
@@ -83,6 +84,13 @@
   </TitleBar>
 
   <main class="min-h-0 flex-1">
-    <DiagnosticDashboard {result} {locale} {loading} error={errorText} onRefresh={() => void load()} />
+    <DiagnosticDashboard
+      {result}
+      {locale}
+      {loading}
+      error={errorText}
+      onRefresh={() => void load()}
+      onScreenTest={() => void goto('/tes-layar')}
+    />
   </main>
 </div>
