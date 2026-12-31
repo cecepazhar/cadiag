@@ -1,0 +1,85 @@
+@import "tailwindcss";
+@import "@cecepazhar/caui/caui.css";
+
+@source "../../../packages/ui/dist/**/*.{svelte,js}";
+@source "../../../node_modules/@cecepazhar/caui/dist/**/*.{svelte,js}";
+@source "./**/*.{svelte,ts}";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* CAUI mendefinisikan token gelap di :root; terang dan gelap CADiag
+   dilengkapi di sini agar tema CAUI gelap/terang (B7) bekerja dua arah. */
+:root[data-theme="cadiag"] {
+  --ca-brand: #0ea5e9 !important;
+  --ca-brand-glow: rgba(14, 165, 233, 0.18) !important;
+  --ca-canvas: #f8fafc !important;
+  --ca-surface: #ffffff !important;
+  --ca-surface-base: #ffffff !important;
+  --ca-surface-elevated: #f1f5f9 !important;
+  --ca-surface-subtle: #e2e8f0 !important;
+  --ca-border: #cbd5e1 !important;
+  --ca-border-hover: #94a3b8 !important;
+  --ca-text-primary: #0f172a !important;
+  --ca-text-secondary: #475569 !important;
+  --ca-text-muted: #64748b !important;
+  --ca-danger: #e11d48 !important;
+  --ca-success: #059669 !important;
+  --ca-warning: #d97706 !important;
+  --ca-info: #0284c7 !important;
+  color-scheme: light;
+}
+
+html.dark[data-theme="cadiag"] {
+  --ca-brand: #38bdf8 !important;
+  --ca-brand-glow: rgba(56, 189, 248, 0.18) !important;
+  --ca-canvas: #09090b !important;
+  --ca-surface: #0a0a0c !important;
+  --ca-surface-base: #0a0a0c !important;
+  --ca-surface-elevated: #121217 !important;
+  --ca-surface-subtle: #18181f !important;
+  --ca-border: #272732 !important;
+  --ca-border-hover: #3f3f46 !important;
+  --ca-text-primary: #ededed !important;
+  --ca-text-secondary: #a1a1aa !important;
+  --ca-text-muted: #71717a !important;
+  --ca-danger: #f43f5e !important;
+  --ca-success: #10b981 !important;
+  --ca-warning: #f59e0b !important;
+  --ca-info: #06b6d4 !important;
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  overflow: hidden;
+  background-color: var(--ca-canvas);
+  color: var(--ca-text-primary);
+  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto,
+    Ubuntu, Cantarell, "Noto Sans", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-tauri-drag-region] {
+  -webkit-app-region: drag;
+}
+
+button,
+input,
+textarea,
+a,
+select,
+[role="button"],
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ca-border) transparent;
+}

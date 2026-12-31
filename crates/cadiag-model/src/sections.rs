@@ -11,6 +11,8 @@ use crate::value::Value;
 
 /// CPU: nama, inti, frekuensi, cache, dan fitur.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Cpu {
     /// Nama model yang dilaporkan CPUID atau sistem.
     pub model: Value<String>,
@@ -40,6 +42,8 @@ pub struct Cpu {
 
 /// RAM: total, slot, kecepatan, dan dugaan jumlah channel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Ram {
     /// Total RAM terpasang dalam byte.
     pub total_bytes: Value<u64>,
@@ -55,6 +59,8 @@ pub struct Ram {
 
 /// Satu slot memori.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct MemorySlot {
     /// Penanda lokasi slot, misalnya `DIMM_A1`.
     pub locator: Value<String>,
@@ -74,6 +80,8 @@ pub struct MemorySlot {
 
 /// Board dan BIOS.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Board {
     /// Pembuat board.
     pub board_vendor: Value<String>,
@@ -91,6 +99,8 @@ pub struct Board {
 
 /// GPU dan monitor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Gpu {
     /// Daftar adaptor grafis.
     pub adapters: Value<Vec<GpuAdapter>>,
@@ -100,6 +110,8 @@ pub struct Gpu {
 
 /// Satu adaptor grafis.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct GpuAdapter {
     /// Nama adaptor.
     pub name: Value<String>,
@@ -113,6 +125,8 @@ pub struct GpuAdapter {
 
 /// Satu monitor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Monitor {
     /// Nama monitor dari EDID.
     pub name: Value<String>,
@@ -128,6 +142,8 @@ pub struct Monitor {
 
 /// Storage: daftar disk dan ringkasan SMART.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Storage {
     /// Daftar disk.
     pub disks: Value<Vec<Disk>>,
@@ -135,6 +151,8 @@ pub struct Storage {
 
 /// Satu disk.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Disk {
     /// Nama model disk.
     pub model: Value<String>,
@@ -164,6 +182,8 @@ pub struct Disk {
 
 /// Baterai.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Battery {
     /// Nama baterai.
     pub name: Value<String>,
@@ -181,6 +201,8 @@ pub struct Battery {
 
 /// Port dan perangkat: jaringan, USB, PCI, Bluetooth.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Ports {
     /// Daftar adaptor jaringan.
     pub network_adapters: Value<Vec<NetworkAdapter>>,
@@ -194,6 +216,8 @@ pub struct Ports {
 
 /// Satu adaptor jaringan.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct NetworkAdapter {
     /// Nama adaptor.
     pub name: Value<String>,
@@ -209,6 +233,8 @@ pub struct NetworkAdapter {
 
 /// Satu perangkat USB.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct UsbDevice {
     /// Nama perangkat.
     pub name: Value<String>,
@@ -222,6 +248,8 @@ pub struct UsbDevice {
 
 /// Satu perangkat PCI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct PciDevice {
     /// Nama perangkat.
     pub name: Value<String>,
@@ -235,6 +263,8 @@ pub struct PciDevice {
 
 /// Sensor suhu, kipas, tegangan, dan throttling.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Sensors {
     /// Daftar bacaan suhu.
     pub temperatures: Value<Vec<TemperatureReading>>,
@@ -248,6 +278,8 @@ pub struct Sensors {
 
 /// Satu bacaan suhu.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct TemperatureReading {
     /// Label pembacaan, misalnya nama sensor.
     pub label: Value<String>,
@@ -257,6 +289,8 @@ pub struct TemperatureReading {
 
 /// Satu bacaan kipas.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct FanReading {
     /// Label pembacaan.
     pub label: Value<String>,
@@ -266,6 +300,8 @@ pub struct FanReading {
 
 /// Satu bacaan tegangan.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct VoltageReading {
     /// Label pembacaan.
     pub label: Value<String>,
@@ -275,6 +311,8 @@ pub struct VoltageReading {
 
 /// Software terpasang, driver, dan update tertunda.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Software {
     /// Daftar aplikasi terpasang.
     pub installed: Value<Vec<SoftwareEntry>>,
@@ -286,6 +324,8 @@ pub struct Software {
 
 /// Satu aplikasi atau driver terpasang.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct SoftwareEntry {
     /// Nama aplikasi atau driver.
     pub name: Value<String>,
@@ -297,6 +337,8 @@ pub struct SoftwareEntry {
 
 /// Satu update tertunda.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct PendingUpdate {
     /// Judul update.
     pub title: Value<String>,
@@ -306,6 +348,8 @@ pub struct PendingUpdate {
 
 /// Sistem operasi.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Os {
     /// Nama sistem operasi.
     pub name: Value<String>,
@@ -321,6 +365,8 @@ pub struct Os {
 
 /// Kejadian crash.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Crash {
     /// Daftar kejadian crash.
     pub events: Value<Vec<CrashEvent>>,
@@ -328,6 +374,8 @@ pub struct Crash {
 
 /// Satu kejadian crash.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct CrashEvent {
     /// Waktu kejadian, seperti dicatat sumber.
     pub occurred_at: Value<String>,

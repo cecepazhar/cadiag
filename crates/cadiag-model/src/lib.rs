@@ -30,6 +30,8 @@
 mod error;
 mod sections;
 mod snapshot;
+#[cfg(feature = "ts")]
+mod ts_impl;
 mod value;
 
 pub use error::ModelError;

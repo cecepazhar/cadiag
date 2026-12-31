@@ -573,7 +573,53 @@ Lint `unwrap_used`, `expect_used`, dan `indexing_slicing` ditolak lewat
 `[workspace.lints.clippy]`. CI menjalankan pemeriksaan yang sama di Windows dan
 Linux pada setiap push ke `main`.
 
+## Paket UI dan kerangka desktop (CD-025)
+
+Tahap 3 menambah `packages/ui` dan `apps/desktop` (FR-50, 02-Arsitektur bagian 2):
+
+| Bagian | Isi |
+|---|---|
+| `packages/ui` | Paket `@cadiag/ui`: komponen Svelte 5 di atas CAUI (`DiagnosticDashboard`, `HealthCard`, `SectionPanel`, `ValueView`, `TitleBar`), penyusun tampilan snapshot, dan teks dua bahasa |
+| `packages/ui/src/lib/bindings` | Ikatan tipe TypeScript hasil turunan model Rust (`cadiag-model.ts`, `cadiag-rules.ts`) |
+| `crates/cadiag-bindings` | Alat pengembang: tulis/periksa ikatan tipe (`cargo run -p cadiag-bindings -- packages/ui/src/lib/bindings`) |
+| `apps/desktop` | Aplikasi SvelteKit statis (`@cadiag/desktop`) + kerangka Tauri v2 di `apps/desktop/src-tauri` |
+
+- `@cecepazhar/caui` dikunci tepat `1.0.0` dan diambil dari npm. Patch kecil
+  (`patches/@cecepazhar__caui@1.0.0.patch`) membuang ekspor templat yang memakai
+  alias `$lib` SvelteKit dan memperbaiki impor `toast.svelte.js`/`LanguageSwitcher`
+  pada paket rilis 1.0.0.
+- Kerangka Tauri hanya memasang izin jendela yang dipakai bilah judul frameless:
+  `allow-start-dragging`, `allow-minimize`, `allow-toggle-maximize`,
+  `allow-close`, `allow-is-maximized`. Tidak ada plugin Tauri. Satu-satunya
+  perintah (`snapshot`) menjalankan `cadiag-engine` dengan `probe_tahap2()` dan
+  `cadiag-rules`, lalu mengembalikan snapshot nyata + penilaian.
+- `apps/desktop/src-tauri` adalah ruang kerja Cargo sendiri (bukan anggota ruang
+  kerja akar) agar dependensi GUI tidak memengaruhi penerbitan crate. Perintah
+  pemeriksaannya memakai `--manifest-path apps/desktop/src-tauri/Cargo.toml`.
+- Ikatan tipe dibuat dengan `ts-rs` 12.0.1: `cadiag-model` dan `cadiag-rules`
+  punya fitur opsional `ts` (compile-time, tanpa I/O). `cargo run -p cadiag-bindings`
+  menulis berkas TypeScript; `--check` gagal bila isinya berbeda dari model.
+- UI dua bahasa (Indonesia mengikuti bahasa OS, cadangan Inggris) dan tema CAUI
+  terang/gelap. Nilai yang tidak tersedia selalu tampil "tidak tersedia" beserta
+  alasannya; tidak ada data tiruan di layar.
+
+```sh
+# UI
+pnpm install
+pnpm --filter @cadiag/ui run check && pnpm --filter @cadiag/ui run test
+pnpm --filter @cadiag/desktop run check && pnpm --filter @cadiag/desktop run test
+pnpm --filter @cadiag/desktop run build
+
+# Ikatan tipe
+cargo run -p cadiag-bindings -- --check packages/ui/src/lib/bindings
+
+# Kerangka Tauri (butuh frontend sudah dibangun ke apps/desktop/build)
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
 ## Lisensi
 
 MIT, lihat `LICENSE`. Dependensi pihak ketiga dicatat di
-`LICENSES-THIRD-PARTY.md` dan diperiksa otomatis.
+`LICENSES-THIRD-PARTY.md` dan diperiksa otomatis. Dependensi npm langsung dicatat
+di bagian npm pada berkas yang sama.

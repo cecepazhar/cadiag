@@ -632,3 +632,25 @@ fn elevated_nyata_sesuai_deteksi() -> HasilUji2 {
     assert_eq!(hasil.snapshot.elevated, adalah_admin());
     Ok(())
 }
+
+#[test]
+fn probe_bersama_dari_arc_ikut_berjalan() -> HasilUji2 {
+    let probe: Arc<dyn Probe> = Arc::new(ProbeUji::baru(
+        Bagian::Os,
+        "os",
+        Perilaku::Data(os_kosong()?),
+    ));
+    let hasil = Engine::baru()
+        .dengan_admin(false)
+        .dengan_probe_bersama(probe)
+        .jalankan(&sampul()?)?;
+    assert!(hasil.gagal.is_empty());
+    let os = hasil
+        .snapshot
+        .sections
+        .os
+        .as_ref()
+        .ok_or("bagian os harus ada")?;
+    assert!(os.is_ready());
+    Ok(())
+}
