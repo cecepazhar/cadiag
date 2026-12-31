@@ -1,11 +1,16 @@
 //! Probe tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai, port dan
-//! perangkat, serta sistem operasi.
+//! perangkat, sensor, software, serta sistem operasi.
 //!
-//! Ketujuh probe ini mengisi bagian `cpu`, `ram`, `board`, `gpu`, `battery`,
-//! `ports`, dan `os`. Di Linux, probe RAM dan board butuh hak administrator
-//! karena tabel DMI di sysfs hanya bisa dibaca root; di Windows
+//! Probe ini mengisi bagian `cpu`, `ram`, `board`, `gpu`, `battery`, `ports`,
+//! `sensors`, `software`, dan `os`. Di Linux, probe RAM dan board butuh hak
+//! administrator karena tabel DMI di sysfs hanya bisa dibaca root; di Windows
 //! `GetSystemFirmwareTable` bisa dibaca tanpa hak administrator. Probe GPU,
-//! baterai, dan port tidak butuh hak administrator di kedua sistem.
+//! baterai, port, sensor, dan software tidak butuh hak administrator di kedua
+//! sistem.
+//!
+//! Probe sensor (CD-015) membaca hwmon dan `thermal_throttle` di Linux lewat
+//! `cadiag_sensors`; di platform lain hasilnya galat beralasan sampai CD-016
+//! menambah sensor Windows tanpa driver.
 
 use std::sync::Arc;
 
@@ -151,6 +156,24 @@ impl Probe for ProbePorts {
     }
 }
 
+/// Probe bagian sensor (hwmon dan `thermal_throttle` Linux; sensor Windows
+/// tanpa driver di CD-016).
+pub struct ProbeSensors;
+
+impl Probe for ProbeSensors {
+    fn bagian(&self) -> Bagian {
+        Bagian::Sensors
+    }
+
+    fn nama(&self) -> &'static str {
+        "sensor-hwmon"
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Sensors(cadiag_sensors::baca()?))
+    }
+}
+
 /// Probe bagian software (registry Uninstall/RPM/dpkg, driver, update tertunda).
 pub struct ProbeSoftware;
 
@@ -177,6 +200,7 @@ pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
         Arc::new(ProbeGpu),
         Arc::new(ProbeBaterai),
         Arc::new(ProbePorts),
+        Arc::new(ProbeSensors),
         Arc::new(ProbeSoftware),
         Arc::new(ProbeOs),
     ]

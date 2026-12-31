@@ -54,6 +54,7 @@ name = "cadiag-probe"
 version = "0.1.0"
 dependencies = [
  "cadiag-model",
+ "cadiag-sensors",
 ]
 
 [[package]]
@@ -72,6 +73,9 @@ dependencies = [
 [[package]]
 name = "cadiag-sensors"
 version = "0.1.0"
+dependencies = [
+ "cadiag-model",
+]
 
 [[package]]
 name = "cadiag-tests"

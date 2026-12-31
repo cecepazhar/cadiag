@@ -73,9 +73,9 @@ Controller dan SMART/Health log. Serial, UUID, MAC, IP, dan nama PC diganti
 dengan nilai sintetis yang sama panjang; checksum EDID dihitung ulang. `scrub`
 gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/`.
 
-## Sumber data tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai/daya, port/perangkat, software, OS
+## Sumber data tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai/daya, port/perangkat, sensor, software, OS
 
-`crates/cadiag-probe` membaca delapan bagian dari data nyata:
+`crates/cadiag-probe` membaca sembilan bagian dari data nyata:
 
 | Bagian | Sumber | Mutu |
 |---|---|---|
@@ -85,6 +85,7 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
 | `gpu` | Windows: DXGI `EnumAdapters1`/`GetDesc1` + registry kelas Display (`ProviderName`, `DriverVersion`); Linux: sysfs DRM `/sys/class/drm/card*`. Monitor: EDID dari registry `Enum\DISPLAY\*\*\Device Parameters` (enumerasi SetupAPI) atau `/sys/class/drm/*/edid` | `dilaporkan` |
 | `battery` | Windows: `IOCTL_BATTERY_QUERY_TAG` / `_INFORMATION` / `_STATUS` pada perangkat kelas Battery (SetupAPI); Linux: `/sys/class/power_supply/*` bertipe `Battery` | `dilaporkan`; keausan `perkiraan` (turunan) |
 | `ports` | Windows: `GetIfTable2` + registry kelas Net (`Speed & Duplex`), enumerasi SetupAPI (`PCI`, `USB`, kelas Bluetooth), `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX`, `DEVPKEY_PciDevice_CurrentLinkSpeed`/`MaxLinkSpeed`; Linux: `/sys/class/net`, `/sys/bus/usb/devices`, `/sys/bus/pci/devices`, `/sys/class/bluetooth` | `dilaporkan` |
+| `sensors` | Linux: `/sys/class/hwmon/hwmon*` (`name`, `temp*_input`, `fan*_input`, `in*_input`, `*_label`) dan `/sys/devices/system/cpu/cpu*/thermal_throttle`; Windows belum ada pembaca (CD-016) | `dilaporkan` |
 | `software` | Windows: registry `Uninstall` 64-bit, 32-bit (`WOW6432Node`), dan `HKCU`; driver dari registry `Control\Class`; update tertunda dari penanda restart Windows Update/CBS. Linux: `/var/lib/dpkg/status`, `rpmdb.sqlite` (RPM), `/proc/modules` | `dilaporkan` |
 | `os` | Windows: registry `CurrentVersion` + `RtlGetVersion`; Linux: `/etc/os-release` + `/proc/sys/kernel/osrelease` | `dilaporkan` |
 
@@ -189,7 +190,10 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
   `/sys/module/<nama>/version` bila ada. Linux tidak menyimpan daftar update
   tertunda yang bisa dibaca luring, jadi medan itu `tidak tersedia` dengan
   alasan.
-- Di Windows kedelapan probe berjalan tanpa hak administrator. Di Linux probe RAM
+- Sensor (Linux): hwmon dan `thermal_throttle` dibaca crate `cadiag-sensors`
+  lewat `ProbeSensors`; rincian di bagian [Sensor Linux](#sensor-linux-cadiag-sensors).
+  Di Windows bagian ini belum punya pembaca sensor tanpa driver (CD-016).
+- Di Windows semua probe berjalan tanpa hak administrator. Di Linux probe RAM
   dan board butuh hak administrator karena berkas DMI di sysfs hanya bisa
   dibaca root.
 - Slot memori yang dilaporkan hanya modul terpasang (Size ≠ 0).
@@ -333,6 +337,47 @@ for p in &daftar {
   dengan semua bacaan tidak tersedia beralasan "perlu hak administrator" dan
   `sehat() = false`.
 
+## Sensor Linux (`cadiag-sensors`)
+
+Tahap 2 (CD-015) menambah pembacaan sensor Linux di crate `cadiag-sensors`
+(hwmon dan `thermal_throttle`); `cadiag-probe` membungkusnya sebagai
+`ProbeSensors` untuk bagian `sensors`. Sensor Windows tanpa driver ada di
+CD-016 dan PawnIO opsional di CD-017; di luar Linux `baca()` mengembalikan
+galat beralasan.
+
+```rust
+let sensors = cadiag_sensors::baca()?;   // di Linux: /sys sungguhan
+```
+
+- **hwmon** (`/sys/class/hwmon/hwmon*`): `name`, `tempN_input` (miliderajat
+  Celsius), `fanN_input` (RPM), `inN_input` (milivolt), masing-masing dengan
+  `*_label` bila ada; tanpa label, nama medan dipakai apa adanya (`temp1`,
+  `fan1`, `in1`). Nilai disimpan dalam °C (dua desimal), RPM, dan V (tiga
+  desimal), bermutu `dilaporkan` dengan sumber `sysfs hwmon/<chip>/<berkas>`.
+- **Nama chip umum** (`nama_chip`): `coretemp`, `k10temp`/`k8temp`, `zenpower`,
+  `cpu_thermal`/`soc_thermal`, `acpitz` (diberi label bahwa ia **bukan
+  pengganti suhu CPU**), `thinkpad`, `nct67xx`/`nct668x`, `it87xx`, `f718xx`,
+  `amdgpu`/`radeon`, `nouveau`, `nvme`, `drivetemp`, `iwlwifi_1`. Label bacaan
+  berbentuk `<chip>: <label sensor>`, misalnya
+  `CPU Intel (coretemp): Package id 0`. Chip lain memakai nama yang dilaporkan
+  kernel apa adanya (atau nama folder `hwmonN` bila berkas `name` tidak ada).
+- **Nilai mustahil dibuang dengan alasan.** Suhu di luar −40..150 °C, kipas di
+  luar 0..30000 RPM, dan tegangan ≤ 0 atau > 25 V menjadi `tidak tersedia`
+  dengan alasan yang menyebut berkas, angka, dan rentangnya. Berkas yang kosong
+  atau bukan angka juga menjadi alasan, bukan nol; bacaannya tetap tercatat
+  supaya alasannya ikut terbaca.
+- **Throttling** dari `cpu*/thermal_throttle/core_throttle_count` dan
+  `package_throttle_count`: `true` bila salah satu penghitung lebih dari nol.
+  Folder `thermal_throttle` yang tidak ada (kernel atau CPU tanpa pelaporan
+  itu) menghasilkan `tidak tersedia` dengan alasan.
+- `class/hwmon` yang tidak terbaca atau tanpa satu pun chip hwmon menjadi
+  galat bagian; chip tanpa berkas sensor tertentu menghasilkan medan
+  `tidak tersedia` beralasan, bukan galat.
+- Uji (`crates/cadiag-sensors/tests/sysfs.rs`) memakai pohon sysfs tiruan dari
+  beberapa chip (`coretemp`, `nct6775`, `acpitz`, `amdgpu`, `thinkpad`, chip
+  tak dikenal) untuk label, satuan, batas rentang, nilai mustahil, berkas
+  rusak, dan `thermal_throttle`.
+
 ## Engine dan probe
 
 `crates/cadiag-probe` menetapkan trait `Probe` (satu probe mengisi satu bagian
@@ -376,7 +421,8 @@ diberikan pemanggil lewat `Sampul`.
 grafis dan monitor) dan `summary` ikut memuat bagian `gpu`. Sejak CD-009
 ditambah `battery` (baterai dan daya). Sejak CD-010 ditambah `ports` (jaringan,
 USB, PCI, Bluetooth). Sejak CD-014 ditambah `software` (aplikasi, driver,
-update tertunda).
+update tertunda). Sejak CD-015 ditambah `sensors` (sensor Linux hwmon dan
+`thermal_throttle`; platform lain `tidak tersedia` dengan alasan).
 
 ```sh
 cargo run -p cadiag-cli -- doctor
@@ -385,6 +431,7 @@ cargo run -p cadiag-cli -- gpu --lang id
 cargo run -p cadiag-cli -- battery --json
 cargo run -p cadiag-cli -- ports --lang id
 cargo run -p cadiag-cli -- software --lang id
+cargo run -p cadiag-cli -- sensors --lang id
 cargo run -p cadiag-cli -- --lang en summary
 ```
 
@@ -394,8 +441,8 @@ cargo run -p cadiag-cli -- --lang en summary
   keluarannya tabel; dengan `--json` skemanya `cadiag.doctor/1` (`sections`
   berisi `name`, `status`, `reason`; `summary` berisi `readable`,
   `unavailable`).
-- **`cpu`**, **`ram`**, **`gpu`**, **`battery`**, **`ports`**, **`software`** keluar sebagai
-  satu bagian: `cadiag.section/1` dengan `section`, `status`
+- **`cpu`**, **`ram`**, **`gpu`**, **`battery`**, **`ports`**, **`sensors`**,
+  **`software`** keluar sebagai satu bagian: `cadiag.section/1` dengan `section`, `status`
   (`ok`/`unavailable`), lalu `data` atau `reason`. Bentuk `data` sama dengan
   isi bagian snapshot.
 - **`summary`** mengeluarkan lima bagian (`cpu`, `ram`, `board`, `gpu`, `os`)
@@ -413,8 +460,9 @@ cargo run -p cadiag-cli -- --lang en summary
   masalah, 3 butuh hak lebih, 4 butuh lisensi, 10 kesalahan program.
   `cadiag doctor` keluar 0, atau 3 bila ada bagian yang tidak terbaca karena
   butuh hak administrator (`kode_dari_gagal`). Perintah data `cpu`, `ram`,
-  `gpu`, `battery`, `ports`, dan `summary` keluar 0 bila semua bagiannya terbaca, 3 bila ada bagian yang butuh
-  hak administrator, dan 1 bila ada bagian lain yang tidak tersedia. Perintah
+  `gpu`, `battery`, `ports`, `sensors`, `software`, dan `summary` keluar 0 bila
+  semua bagiannya terbaca, 3 bila ada bagian yang butuh hak administrator, dan
+  1 bila ada bagian lain yang tidak tersedia. Perintah
   paket Pro (`report`, `history`, `crash`, `verify-hw`, `ai`, `test ram`,
   `test speed`) keluar 4 selama belum ada lisensi aktif; perintah Free lain
   keluar 10 karena belum diimplementasikan. `?` (data utama kurang) dipetakan

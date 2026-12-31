@@ -1,5 +1,5 @@
-//! Perintah data `cpu`, `ram`, `gpu`, `battery`, `ports`, dan `summary`
-//! (FR-01, FR-02, FR-03, FR-04, FR-05, FR-06).
+//! Perintah data `cpu`, `ram`, `gpu`, `battery`, `ports`, `sensors`, `software`,
+//! dan `summary` (FR-01 sampai FR-06, FR-08, FR-09).
 //!
 //! Setiap perintah menjalankan probe bagiannya lewat penjalan yang sama dengan
 //! `doctor` (batas waktu 5 detik per bagian, isolasi panic, pemeriksaan hak
@@ -14,11 +14,11 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use cadiag_model::{Battery, Board, Cpu, Gpu, Os, Ports, Ram, Reason, Section, Software};
+use cadiag_model::{Battery, Board, Cpu, Gpu, Os, Ports, Ram, Reason, Section, Sensors, Software};
 use cadiag_probe::{
     BATAS_BAKU, Bagian, DataBagian, HasilProbe, Konteks, Probe, ProbeBaterai, ProbeCpu, ProbeGpu,
-    ProbeOs, ProbePapan, ProbePorts, ProbeRam, ProbeSoftware, SebabGagal, adalah_admin,
-    jalankan_semua,
+    ProbeOs, ProbePapan, ProbePorts, ProbeRam, ProbeSensors, ProbeSoftware, SebabGagal,
+    adalah_admin, jalankan_semua,
 };
 use cadiag_rules::Bahasa;
 
@@ -100,6 +100,13 @@ fn ke_baterai(hasil: &[HasilProbe]) -> Section<Battery> {
 fn ke_ports(hasil: &[HasilProbe]) -> Section<Ports> {
     ekstrak(hasil, Bagian::Ports, |d| match d {
         DataBagian::Ports(p) => Some(p),
+        _ => None,
+    })
+}
+
+fn ke_sensors(hasil: &[HasilProbe]) -> Section<Sensors> {
+    ekstrak(hasil, Bagian::Sensors, |d| match d {
+        DataBagian::Sensors(s) => Some(s),
         _ => None,
     })
 }
@@ -278,6 +285,28 @@ pub fn jalankan_port(
         ))
     };
     keluarkan(kode_hasil(&hasil, &[Bagian::Ports]), teks, out, err)
+}
+
+/// Menjalankan `cadiag sensors`.
+pub fn jalankan_sensors(
+    bahasa: Bahasa,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    let hasil = jalankan_probe(vec![Arc::new(ProbeSensors)]);
+    let bagian = ke_sensors(&hasil);
+    let teks = if json {
+        keluaran::bagian_json("sensors", &bagian, VERSI, bahasa)
+    } else {
+        Ok(manusia_bagian(
+            &bagian,
+            "sensors",
+            tampilan::sensors_manusia,
+            bahasa,
+        ))
+    };
+    keluarkan(kode_hasil(&hasil, &[Bagian::Sensors]), teks, out, err)
 }
 
 /// Menjalankan `cadiag software`.

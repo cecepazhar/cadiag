@@ -24,6 +24,9 @@
 //! 64/32-bit dan HKCU, dpkg, RPM lewat [`rpmdb`], driver `Control\Class` atau
 //! modul kernel, dan penanda restart update).
 //!
+//! Tahap 2 (CD-015): bagian sensor lewat crate `cadiag-sensors` (hwmon dan
+//! `thermal_throttle` Linux; sensor Windows tanpa driver menyusul di CD-016).
+//!
 //! Aturan yang dijaga crate ini:
 //!
 //! - Batas waktu baku tiap bagian [`BATAS_BAKU`] = 5 detik.
@@ -76,6 +79,6 @@ pub use hak::adalah_admin;
 pub use jalankan::{BATAS_BAKU, Gagal, HasilProbe, SebabGagal, jalankan_semua};
 pub use probe::{Bagian, DataBagian, Konteks, Probe};
 pub use probes::{
-    ProbeBaterai, ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbePorts, ProbeRam, ProbeSoftware,
-    probe_tahap2,
+    ProbeBaterai, ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbePorts, ProbeRam, ProbeSensors,
+    ProbeSoftware, probe_tahap2,
 };

@@ -7,8 +7,9 @@
 use std::fmt;
 
 use cadiag_model::{
-    Battery, Board, Cpu, Gpu, GpuAdapter, MemorySlot, Monitor, NetworkAdapter, Os, PciDevice,
-    Ports, Quality, Ram, Section, Software, SoftwareEntry, UsbDevice, Value,
+    Battery, Board, Cpu, FanReading, Gpu, GpuAdapter, MemorySlot, Monitor, NetworkAdapter, Os,
+    PciDevice, Ports, Quality, Ram, Section, Sensors, Software, SoftwareEntry, TemperatureReading,
+    UsbDevice, Value, VoltageReading,
 };
 use cadiag_probe::ports::dugaan_usb_lambat;
 use cadiag_rules::{Bahasa, Teks};
@@ -666,6 +667,95 @@ pub fn software_manusia(software: &Software, versi: &str, bahasa: Bahasa) -> Str
                 }
             }
         }
+        Value::Absent { reason } => t.push_str(&format!(
+            "{judul}: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+    t
+}
+
+/// Satu bacaan suhu untuk `cadiag sensors`.
+fn suhu_manusia(r: &TemperatureReading, bahasa: Bahasa) -> String {
+    format!(
+        "  - {}: {}\n",
+        ringkas(&r.label, bahasa),
+        nilai_satuan(&r.celsius, " °C", bahasa)
+    )
+}
+
+/// Satu bacaan kipas untuk `cadiag sensors`.
+fn kipas_manusia(r: &FanReading, bahasa: Bahasa) -> String {
+    format!(
+        "  - {}: {}\n",
+        ringkas(&r.label, bahasa),
+        nilai_satuan(&r.rpm, " rpm", bahasa)
+    )
+}
+
+/// Satu bacaan tegangan untuk `cadiag sensors`.
+fn tegangan_manusia(r: &VoltageReading, bahasa: Bahasa) -> String {
+    format!(
+        "  - {}: {}\n",
+        ringkas(&r.label, bahasa),
+        nilai_satuan(&r.volts, " V", bahasa)
+    )
+}
+
+/// Keluaran manusia untuk `cadiag sensors`: suhu, kipas, tegangan, throttling.
+pub fn sensors_manusia(sensors: &Sensors, versi: &str, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("CADiag {versi} - sensors\n"));
+
+    let judul = l(bahasa, "Suhu", "Temperatures");
+    match &sensors.temperatures {
+        Value::Present { value, .. } => {
+            t.push_str(&format!("{judul} ({}):\n", value.len()));
+            for r in value {
+                t.push_str(&suhu_manusia(r, bahasa));
+            }
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "{judul}: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+
+    let judul = l(bahasa, "Kipas", "Fans");
+    match &sensors.fans {
+        Value::Present { value, .. } => {
+            t.push_str(&format!("{judul} ({}):\n", value.len()));
+            for r in value {
+                t.push_str(&kipas_manusia(r, bahasa));
+            }
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "{judul}: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+
+    let judul = l(bahasa, "Tegangan", "Voltages");
+    match &sensors.voltages {
+        Value::Present { value, .. } => {
+            t.push_str(&format!("{judul} ({}):\n", value.len()));
+            for r in value {
+                t.push_str(&tegangan_manusia(r, bahasa));
+            }
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "{judul}: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+
+    let judul = l(bahasa, "Throttling", "Throttling");
+    match &sensors.throttling {
+        Value::Present { value, quality, .. } => t.push_str(&format!(
+            "{judul}: {} ({})\n",
+            ya_tidak(*value, bahasa),
+            mutu(*quality, bahasa)
+        )),
         Value::Absent { reason } => t.push_str(&format!(
             "{judul}: {}\n",
             tidak_tersedia(reason.as_str(), bahasa)

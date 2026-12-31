@@ -45,9 +45,8 @@ const BAGIAN: [&str; 11] = [
     "crash",
 ];
 
-const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 10] = [
+const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 9] = [
     &["storage"],
-    &["sensors"],
     &["test", "cpu"],
     &["test", "audio"],
     &["inspect"],
@@ -853,6 +852,65 @@ fn software_manusia_mengikuti_bahasa() -> Result<(), Galat> {
     assert!(en.out.contains("Drivers ("));
     assert!(en.out.contains("Pending updates"));
     assert!(en.out.contains("| version: "));
+    Ok(())
+}
+
+#[test]
+fn sensors_json_terurai_dan_platform_benar() -> Result<(), Galat> {
+    let hasil = jalankan(&["sensors", "--json", "--lang", "en"])?;
+    assert!(hasil.err.is_empty(), "sensors stderr: {}", hasil.err);
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.section/1")
+    );
+    assert_eq!(
+        nilai.get("section").and_then(|v| v.as_str()),
+        Some("sensors")
+    );
+    if cfg!(target_os = "linux") {
+        assert_eq!(
+            nilai.get("status").and_then(|v| v.as_str()),
+            Some("ok"),
+            "di Linux hwmon harus terbaca"
+        );
+        assert_eq!(hasil.kode, Some(0));
+    } else {
+        assert_eq!(
+            nilai.get("status").and_then(|v| v.as_str()),
+            Some("unavailable"),
+            "platform tanpa pembaca sensor harus unavailable"
+        );
+        let alasan = nilai
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        assert!(alasan.contains("sensor"), "alasan: {alasan}");
+        assert_eq!(hasil.kode, Some(1));
+    }
+    Ok(())
+}
+
+#[test]
+fn sensors_manusia_mengikuti_bahasa() -> Result<(), Galat> {
+    let id = jalankan(&["--lang", "id", "sensors"])?;
+    assert!(id.out.contains("CADiag"), "id: {}", id.out);
+    let en = jalankan(&["--lang", "en", "sensors"])?;
+    assert!(en.out.contains("CADiag"), "en: {}", en.out);
+    if cfg!(target_os = "linux") {
+        assert_eq!(id.kode, Some(0), "sensors id: {:?}", id.err);
+        assert_eq!(en.kode, Some(0), "sensors en: {:?}", en.err);
+        assert!(id.out.contains("Suhu") || id.out.contains("Kipas") || id.out.contains("Tegangan"));
+        assert!(
+            en.out.contains("Temperatures")
+                || en.out.contains("Fans")
+                || en.out.contains("Voltages")
+        );
+    } else {
+        assert_eq!(id.kode, Some(1));
+        assert!(id.out.contains("tidak tersedia"));
+        assert!(en.out.contains("unavailable"));
+    }
     Ok(())
 }
 
