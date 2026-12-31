@@ -1,0 +1,101 @@
+name: Paket Linux
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  paket-linux:
+    name: Paket Linux (DEB, RPM, tar.gz)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@v4
+
+      - name: Pasang Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Pasang Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Pasang pnpm
+        run: corepack enable && corepack prepare pnpm@10.34.10 --activate
+
+      - name: Dependensi sistem
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config file dpkg-dev rpm liblzma-dev \
+            libasound2-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libxdo-dev libssl-dev
+
+      - name: Pasang alat paket di runner CI
+        run: |
+          cargo install --locked cargo-deb --version 3.8.0
+          cargo install --locked cargo-generate-rpm --version 0.21.1
+
+      - name: Bangun CLI dan agen (release)
+        run: |
+          cargo build --release -p cadiag-cli --bin cadiag
+          strip -s target/release/cadiag
+
+      - name: Buat DEB CLI dan agen
+        run: |
+          mkdir -p dist-paket
+          cargo deb -p cadiag-cli --no-build
+          cp target/debian/*.deb dist-paket/
+
+      - name: Buat RPM CLI dan agen
+        run: |
+          mkdir -p dist-paket
+          cargo generate-rpm -p crates/cadiag-cli
+          cp target/generate-rpm/*.rpm dist-paket/
+
+      - name: Susun arsip tar.gz
+        run: bash scripts/buat-tar-linux.sh dist-paket
+
+      - name: Pasang dependensi UI
+        run: pnpm install --frozen-lockfile
+
+      - name: Bangun DEB dan RPM desktop (Tauri)
+        run: pnpm --filter @cadiag/desktop exec tauri build --bundles deb,rpm
+
+      - name: Kumpulkan paket desktop
+        run: |
+          mkdir -p dist-paket
+          find apps/desktop -type f -path '*/bundle/deb/*.deb' -exec cp {} dist-paket/ \;
+          find apps/desktop -type f -path '*/bundle/rpm/*.rpm' -exec cp {} dist-paket/ \;
+          ls -l dist-paket/
+
+      - name: Periksa isi paket, checksum, dan ukuran
+        run: bash scripts/cek-paket-linux.sh dist-paket
+
+      - name: Catat versi alat
+        run: |
+          {
+            echo "rustc: $(rustc --version)"
+            echo "cargo: $(cargo --version)"
+            echo "node: $(node --version)"
+            echo "pnpm: $(pnpm --version)"
+            echo "dpkg-deb: $(dpkg-deb --version | head -n 1)"
+            echo "rpm: $(rpm --version)"
+            echo "cargo-deb: 3.8.0"
+            echo "cargo-generate-rpm: 0.21.1"
+          } > dist-paket/versi-alat.txt
+
+      - name: Unggah paket dan laporan pemeriksaan
+        uses: actions/upload-artifact@v4
+        with:
+          name: paket-linux
+          path: dist-paket/
+          if-no-files-found: error

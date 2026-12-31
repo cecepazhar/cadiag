@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "CADiag command-line tool and agent runtime for read-only hardware diagnostics"
 
 [lints]
 workspace = true
@@ -31,3 +32,79 @@ clap = { version = "4.6", default-features = false, features = ["std", "help", "
 ratatui = { version = "0.29", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Paket DEB CLI dan agen (dibangun di CI Linux dengan cargo-deb).
+# Audio memakai pustaka dinamis libasound2; unit systemd dan skrip CD-039 ikut
+# dikemas, tetapi service tidak diaktifkan otomatis oleh paket.
+[package.metadata.deb]
+name = "cadiag"
+maintainer = "Fathforce <support@fathforce.example>"
+copyright = "2026 Cecep Saeful Azhar Hidayat"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+CADiag command-line tool and agent runtime for read-only hardware diagnostics.
+Includes the systemd unit and owner install scripts for the cadiag-agent service.
+The service is not enabled or started automatically by the package.\
+"""
+depends = "libc6, libgcc-s1, libasound2 | libasound2t64"
+section = "utils"
+priority = "optional"
+assets = [
+    ["target/release/cadiag", "usr/bin/", "755"],
+    ["../../crates/cadiag-agent/packaging/linux/cadiag-agent.service", "usr/lib/systemd/system/", "644"],
+    ["../../crates/cadiag-agent/packaging/linux/cadiag-agent.service", "usr/share/cadiag/packaging/", "644"],
+    ["../../crates/cadiag-agent/packaging/linux/install-service.sh", "usr/share/cadiag/packaging/", "755"],
+    ["../../crates/cadiag-agent/packaging/linux/uninstall-service.sh", "usr/share/cadiag/packaging/", "755"],
+    ["../../crates/cadiag-agent/packaging/README.md", "usr/share/doc/cadiag/packaging/README.md", "644"],
+    ["../../LICENSE", "usr/share/doc/cadiag/LICENSE", "644"],
+]
+
+# Paket RPM CLI dan agen (dibangun di CI Linux dengan cargo-generate-rpm dari
+# akar ruang kerja: cargo generate-rpm -p crates/cadiag-cli).
+[package.metadata.generate-rpm]
+name = "cadiag"
+summary = "CADiag command-line tool and agent runtime for read-only hardware diagnostics"
+license = "MIT"
+url = "https://github.com/cecepazhar/cadiag"
+vendor = "Fathforce"
+release = "1"
+
+[package.metadata.generate-rpm.requires]
+"alsa-lib" = "*"
+
+[[package.metadata.generate-rpm.assets]]
+source = "target/release/cadiag"
+dest = "/usr/bin/cadiag"
+mode = "755"
+
+[[package.metadata.generate-rpm.assets]]
+source = "crates/cadiag-agent/packaging/linux/cadiag-agent.service"
+dest = "/usr/lib/systemd/system/cadiag-agent.service"
+mode = "644"
+
+[[package.metadata.generate-rpm.assets]]
+source = "crates/cadiag-agent/packaging/linux/cadiag-agent.service"
+dest = "/usr/share/cadiag/packaging/cadiag-agent.service"
+mode = "644"
+
+[[package.metadata.generate-rpm.assets]]
+source = "crates/cadiag-agent/packaging/linux/install-service.sh"
+dest = "/usr/share/cadiag/packaging/install-service.sh"
+mode = "755"
+
+[[package.metadata.generate-rpm.assets]]
+source = "crates/cadiag-agent/packaging/linux/uninstall-service.sh"
+dest = "/usr/share/cadiag/packaging/uninstall-service.sh"
+mode = "755"
+
+[[package.metadata.generate-rpm.assets]]
+source = "crates/cadiag-agent/packaging/README.md"
+dest = "/usr/share/doc/cadiag/packaging/README.md"
+doc = true
+mode = "644"
+
+[[package.metadata.generate-rpm.assets]]
+source = "LICENSE"
+dest = "/usr/share/licenses/cadiag/LICENSE"
+doc = true
+mode = "644"

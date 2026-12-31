@@ -87,3 +87,17 @@ Linux scripts). The MSI definition `cadiag-agent.wxs` and `build-msi.ps1` are
 checked the same static way (service name, arguments, account, data folder
 ACLs, no driver, no owner paths); installing the MSI or the service is a
 target-machine owner step.
+
+## Linux packages (CI)
+
+The Linux packages built by `.github/workflows/paket-linux.yml` ship the same
+Linux files without enabling or starting the service automatically:
+
+| Path in package | Content |
+|---|---|
+| `/usr/bin/cadiag` | CLI and agent binary (`cadiag agent run` is the service command) |
+| `/usr/lib/systemd/system/cadiag-agent.service` | systemd unit |
+| `/usr/share/cadiag/packaging/` | Copy of the unit plus `install-service.sh` and `uninstall-service.sh` so the owner can run the installer standalone |
+
+The `tar.gz` archive keeps the `packaging/linux/` layout from this folder.
+Validation of package contents runs in CI with `dpkg-deb`, `rpm`, and `tar`.
