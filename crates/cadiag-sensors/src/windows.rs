@@ -13,7 +13,11 @@
 //!   `nvmlDeviceGetName`, dan `nvmlShutdown`).
 //! - **Kipas, tegangan, dan throttling**: tanpa driver tidak ada API resmi
 //!   Windows untuk ketiganya, jadi nilainya `tidak tersedia` dengan alasan
-//!   yang menyebut PawnIO opsional (CD-017). Tidak ada nilai karangan.
+//!   yang menyebut PawnIO opsional dan situs resminya.
+//! - **PawnIO opsional (CD-017)**: bila pengguna memasang PawnIO sendiri,
+//!   modul resmi `IntelMSR` dibaca lewat MSR: suhu paket CPU dan throttling
+//!   termal. Tanpa PawnIO semua tetap berjalan dan alasannya menyebut
+//!   <https://pawnio.eu/>. Hanya operasi baca; CADiag tidak memasang driver.
 //! - **GPU AMD (ADL) dan Intel (IGCL)**: API resminya belum didukung di tugas
 //!   ini; bacaannya `tidak tersedia` dengan alasan.
 //!
@@ -47,11 +51,21 @@ const LABEL_ADL: &str = "GPU AMD (ADL)";
 const LABEL_IGCL: &str = "GPU Intel (IGCL)";
 
 /// Alasan kipas tanpa driver.
-const ALASAN_KIPAS: &str = "tanpa driver tidak ada API resmi Windows untuk kecepatan kipas; PawnIO opsional bisa membacanya (CD-017)";
+const ALASAN_KIPAS: &str = "tanpa driver tidak ada API resmi Windows untuk kecepatan kipas; PawnIO opsional bisa membacanya, pasang manual dari https://pawnio.eu/ (CADiag tidak memasang driver)";
+/// Alasan kipas saat PawnIO terpasang tetapi belum didukung.
+const ALASAN_KIPAS_TERPASANG: &str = "PawnIO terpasang, tetapi pembacaan kecepatan kipas lewat modul resmi PawnIO belum didukung CADiag";
 /// Alasan tegangan tanpa driver.
-const ALASAN_TEGANGAN: &str = "tanpa driver tidak ada API resmi Windows untuk tegangan rel; PawnIO opsional bisa membacanya (CD-017)";
+const ALASAN_TEGANGAN: &str = "tanpa driver tidak ada API resmi Windows untuk tegangan rel; PawnIO opsional bisa membacanya, pasang manual dari https://pawnio.eu/ (CADiag tidak memasang driver)";
+/// Alasan tegangan saat PawnIO terpasang tetapi belum didukung.
+const ALASAN_TEGANGAN_TERPASANG: &str = "PawnIO terpasang, tetapi pembacaan tegangan rel lewat modul resmi PawnIO belum didukung CADiag";
 /// Alasan throttling tanpa driver.
-const ALASAN_THROTTLING: &str = "tanpa driver tidak ada API resmi Windows untuk penghitung throttling (MSR); PawnIO opsional bisa membacanya (CD-017)";
+const ALASAN_THROTTLING: &str = "tanpa driver tidak ada API resmi Windows untuk penghitung throttling (MSR); PawnIO opsional bisa membacanya, pasang manual dari https://pawnio.eu/ (CADiag tidak memasang driver)";
+/// Label dasar suhu CPU lewat PawnIO.
+const LABEL_PAWNIO: &str = "CPU (PawnIO MSR)";
+/// Sumber suhu CPU lewat PawnIO.
+const SUMBER_PAWNIO: &str = "PawnIO modul resmi IntelMSR: ioctl_read_msr(0x1A2, 0x1B1)";
+/// Sumber throttling lewat PawnIO.
+const SUMBER_THROTTLING_PAWNIO: &str = "PawnIO modul resmi IntelMSR: ioctl_read_msr(0x1B1) bit 0-1";
 
 /// Sumber nilai ACPI tanpa presisi tinggi.
 const SUMBER_ACPI: &str = "PDH \\Thermal Zone Information(*)\\Temperature (ACPI)";
@@ -76,10 +90,12 @@ pub(crate) struct ZonaAcpi {
     pub sumber: &'static str,
 }
 
-/// Sensor Windows tanpa driver: ACPI lewat PDH dan suhu GPU NVIDIA lewat NVML.
+/// Sensor Windows tanpa driver (plus PawnIO opsional bila dipasang pengguna):
+/// ACPI lewat PDH, suhu GPU NVIDIA lewat NVML, dan PawnIO MSR bila ada.
 ///
 /// Semua panggilan hanya membaca. Galat bagian hanya bila tidak satu pun suhu
-/// terbaca; selain itu tiap medan kosong membawa alasannya sendiri.
+/// terbaca (tanpa PawnIO); selain itu tiap medan kosong membawa alasannya.
+/// Tanpa PawnIO semua jalur lain tetap berjalan.
 pub(crate) fn baca() -> Result<Sensors, Reason> {
     let acpi0 = pdh::sampel();
     let nvml = nvml::Nvml::muat();
@@ -87,16 +103,17 @@ pub(crate) fn baca() -> Result<Sensors, Reason> {
         Ok(unit) => unit.sampel(),
         Err(sebab) => Err(sebab.clone()),
     };
+    let pawnio = crate::pawnio::baca();
     std::thread::sleep(Duration::from_millis(JEDA_SAMPEL_MS));
     let acpi1 = pdh::sampel();
     let gpu1 = match &nvml {
         Ok(unit) => unit.sampel(),
         Err(sebab) => Err(sebab.clone()),
     };
-    susun(acpi0, acpi1, gpu0, gpu1)
+    susun(acpi0, acpi1, gpu0, gpu1, pawnio)
 }
 
-/// Menyusun bagian `sensors` dari dua sampel tiap sumber.
+/// Menyusun bagian `sensors` dari dua sampel tiap sumber dan bacaan PawnIO.
 ///
 /// Dipisah dari panggilan sistem supaya bisa diuji dengan sampel tiruan.
 pub(crate) fn susun(
@@ -104,6 +121,7 @@ pub(crate) fn susun(
     acpi1: Result<Vec<ZonaAcpi>, String>,
     gpu0: Result<Vec<nvml::GpuNvml>, String>,
     gpu1: Result<Vec<nvml::GpuNvml>, String>,
+    pawnio: crate::pawnio::Bacaan,
 ) -> Result<Sensors, Reason> {
     let mut suhu: Vec<TemperatureReading> = Vec::new();
     let mut terbaca = false;
@@ -187,20 +205,70 @@ pub(crate) fn susun(
         SUMBER_IGCL,
     ));
 
+    // PawnIO opsional: suhu paket CPU dan throttling lewat MSR (hanya baca).
+    let suhu_pawnio = match &pawnio.sampel {
+        Ok(s) => match &s.celsius {
+            Ok(c) => {
+                terbaca = true;
+                TemperatureReading {
+                    label: Value::reported(
+                        format!("{LABEL_PAWNIO}: suhu paket"),
+                        sumber("label PawnIO IntelMSR"),
+                    ),
+                    celsius: Value::reported(*c, sumber(SUMBER_PAWNIO)),
+                }
+            }
+            Err(sebab) => bacaan_kosong(LABEL_PAWNIO, &format!("PawnIO: {sebab}"), SUMBER_PAWNIO),
+        },
+        Err(sebab) => bacaan_kosong(LABEL_PAWNIO, sebab, SUMBER_PAWNIO),
+    };
+    suhu.push(suhu_pawnio);
+
     if !terbaca {
+        let sebab_pawnio = match &pawnio.sampel {
+            Ok(s) => match &s.celsius {
+                Ok(_) => "terbaca".to_string(),
+                Err(sebab) => sebab.clone(),
+            },
+            Err(sebab) => sebab.clone(),
+        };
         return Err(alasan(format!(
-            "tidak ada suhu yang terbaca tanpa driver: ACPI: {sebab_acpi}; GPU NVIDIA: {sebab_gpu}"
+            "tidak ada suhu yang terbaca tanpa driver: ACPI: {sebab_acpi}; GPU NVIDIA: {sebab_gpu}; PawnIO: {sebab_pawnio}"
         )));
     }
+
+    let (fans, voltages) = if pawnio.terpasang {
+        (
+            Value::absent(alasan(ALASAN_KIPAS_TERPASANG)),
+            Value::absent(alasan(ALASAN_TEGANGAN_TERPASANG)),
+        )
+    } else {
+        (
+            Value::absent(alasan(ALASAN_KIPAS)),
+            Value::absent(alasan(ALASAN_TEGANGAN)),
+        )
+    };
+    let throttling = if pawnio.terpasang {
+        match &pawnio.sampel {
+            Ok(s) => Value::reported(s.throttling, sumber(SUMBER_THROTTLING_PAWNIO)),
+            Err(sebab) => Value::absent(alasan(format!(
+                "PawnIO terpasang tetapi pembacaan throttling lewat MSR gagal: {sebab}"
+            ))),
+        }
+    } else {
+        Value::absent(alasan(ALASAN_THROTTLING))
+    };
 
     Ok(Sensors {
         temperatures: Value::reported(
             suhu,
-            sumber("API Windows: PDH \\Thermal Zone Information (ACPI) dan NVML (GPU NVIDIA)"),
+            sumber(
+                "API Windows: PDH \\Thermal Zone Information (ACPI), NVML (GPU NVIDIA), dan PawnIO opsional (MSR)",
+            ),
         ),
-        fans: Value::absent(alasan(ALASAN_KIPAS)),
-        voltages: Value::absent(alasan(ALASAN_TEGANGAN)),
-        throttling: Value::absent(alasan(ALASAN_THROTTLING)),
+        fans,
+        voltages,
+        throttling,
     })
 }
 
@@ -281,8 +349,8 @@ fn bulat(nilai: f64, desimal: i32) -> f64 {
     (nilai * faktor).round() / faktor
 }
 
-/// Teks berakhiran NUL dalam UTF-16 menjadi `String`.
-fn lebar_utf16(teks: &str) -> Vec<u16> {
+/// Teks berakhiran NUL dalam UTF-16.
+pub(crate) fn lebar_utf16(teks: &str) -> Vec<u16> {
     teks.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -739,6 +807,26 @@ mod tests {
         }
     }
 
+    fn tanpa_pawnio() -> crate::pawnio::Bacaan {
+        crate::pawnio::Bacaan {
+            terpasang: false,
+            sampel: Err(
+                "PawnIO tidak terpasang atau PawnIOLib.dll tidak ada; pasang manual dari https://pawnio.eu/"
+                    .to_string(),
+            ),
+        }
+    }
+
+    fn pawnio_ok(celsius: Result<f64, String>, throttling: bool) -> crate::pawnio::Bacaan {
+        crate::pawnio::Bacaan {
+            terpasang: true,
+            sampel: Ok(crate::pawnio::Sampel {
+                celsius,
+                throttling,
+            }),
+        }
+    }
+
     fn suhu_dari(sensors: &Sensors, indeks: usize) -> Result<&TemperatureReading, Galat> {
         let daftar = match &sensors.temperatures {
             Value::Present { value, .. } => value,
@@ -767,6 +855,7 @@ mod tests {
             Ok(vec![zona("\\_TZ.THM0", 366.2)]),
             Err("nvml.dll tidak ada".to_string()),
             Err("nvml.dll tidak ada".to_string()),
+            tanpa_pawnio(),
         )
         .map_err(|e| format!("susun: {}", e.as_str()))?;
         let r = suhu_dari(&s, 0)?;
@@ -795,6 +884,7 @@ mod tests {
             Ok(vec![zona("\\_TZ.THM0", 366.2)]),
             Ok(vec![gpu("GeForce GTX 1050", 45.0)]),
             Ok(vec![gpu("GeForce GTX 1050", 45.0)]),
+            tanpa_pawnio(),
         )
         .map_err(|e| format!("susun: {}", e.as_str()))?;
         let acpi = label(suhu_dari(&s, 0)?);
@@ -816,6 +906,7 @@ mod tests {
             Err(sebab.to_string()),
             Ok(vec![gpu("GeForce GTX 1050", 45.0)]),
             Ok(vec![gpu("GeForce GTX 1050", 45.0)]),
+            tanpa_pawnio(),
         )
         .map_err(|e| format!("susun: {}", e.as_str()))?;
         let r = suhu_dari(&s, 0)?;
@@ -836,6 +927,7 @@ mod tests {
             Err("PdhOpenQueryW gagal (kode 0xC0000BC6)".to_string()),
             Err("nvml.dll tidak ada".to_string()),
             Err("nvml.dll tidak ada".to_string()),
+            tanpa_pawnio(),
         );
         let Err(galat) = hasil else {
             panic!("tanpa suhu apa pun harus galat");
@@ -861,6 +953,7 @@ mod tests {
             ]),
             Err("nvml.dll tidak ada".to_string()),
             Err("nvml.dll tidak ada".to_string()),
+            tanpa_pawnio(),
         )
         .map_err(|e| format!("susun: {}", e.as_str()))?;
         let mustahil = alasan_kosong(&suhu_dari(&s, 0)?.celsius);
@@ -879,6 +972,7 @@ mod tests {
             Ok(vec![zona("\\_TZ.THM0", 367.2)]),
             Err("nvml.dll tidak ada".to_string()),
             Err("nvml.dll tidak ada".to_string()),
+            tanpa_pawnio(),
         )
         .map_err(|e| format!("susun: {}", e.as_str()))?;
 
@@ -936,6 +1030,7 @@ mod tests {
             Ok(vec![zona("\\_TZ.THM0", 361.0)]),
             Ok(vec![gpu("GeForce RTX 3060", 52.5)]),
             Ok(vec![gpu("GeForce RTX 3060", 53.0)]),
+            tanpa_pawnio(),
         )
         .map_err(|e| format!("susun: {}", e.as_str()))?;
         let g = suhu_dari(&s, 1)?;
@@ -958,6 +1053,7 @@ mod tests {
             Ok(Vec::new()),
             Err("nvml.dll tidak ada".to_string()),
             Err("nvml.dll tidak ada".to_string()),
+            tanpa_pawnio(),
         );
         let Err(galat) = hasil else {
             panic!("tanpa zona dan tanpa GPU harus galat");
@@ -973,6 +1069,7 @@ mod tests {
             Ok(Vec::new()),
             Ok(vec![gpu("GeForce MX150", 40.0)]),
             Ok(vec![gpu("GeForce MX150", 41.0)]),
+            tanpa_pawnio(),
         );
         let Ok(s) = s else {
             panic!("mustahil: ada GPU");
@@ -982,5 +1079,131 @@ mod tests {
             panic!("bacaan ACPI harus ada");
         };
         assert!(alasan_kosong(&acpi.celsius).contains("tidak melaporkan zona termal ACPI"));
+    }
+
+    #[test]
+    fn pawnio_tidak_terpasang_memberi_alasan_dan_tautan() -> Result<(), Galat> {
+        let s = susun(
+            Ok(vec![zona("\\_TZ.THM0", 360.0)]),
+            Ok(vec![zona("\\_TZ.THM0", 361.0)]),
+            Err("nvml.dll tidak ada".to_string()),
+            Err("nvml.dll tidak ada".to_string()),
+            tanpa_pawnio(),
+        )
+        .map_err(|e| format!("susun: {}", e.as_str()))?;
+        let daftar = match &s.temperatures {
+            Value::Present { value, .. } => value,
+            Value::Absent { reason } => return Err(format!("suhu tidak tersedia: {reason}").into()),
+        };
+        let pawnio = daftar
+            .iter()
+            .find(|r| label(r).contains("PawnIO"))
+            .ok_or("bacaan PawnIO harus ada walau tanpa PawnIO")?;
+        let alasan = alasan_kosong(&pawnio.celsius);
+        assert!(alasan.contains("PawnIO"), "{alasan}");
+        assert!(alasan.contains("https://pawnio.eu"), "{alasan}");
+        let kipas = alasan_kosong(&s.fans);
+        assert!(kipas.contains("https://pawnio.eu"), "{kipas}");
+        let tegangan = alasan_kosong(&s.voltages);
+        assert!(tegangan.contains("https://pawnio.eu"), "{tegangan}");
+        let throttling = alasan_kosong(&s.throttling);
+        assert!(throttling.contains("https://pawnio.eu"), "{throttling}");
+        Ok(())
+    }
+
+    #[test]
+    fn pawnio_terpasang_membaca_suhu_dan_throttling() -> Result<(), Galat> {
+        let s = susun(
+            Ok(vec![zona("\\_TZ.THM0", 360.0)]),
+            Ok(vec![zona("\\_TZ.THM0", 361.0)]),
+            Err("nvml.dll tidak ada".to_string()),
+            Err("nvml.dll tidak ada".to_string()),
+            pawnio_ok(Ok(70.0), true),
+        )
+        .map_err(|e| format!("susun: {}", e.as_str()))?;
+        let daftar = match &s.temperatures {
+            Value::Present { value, .. } => value,
+            Value::Absent { reason } => return Err(format!("suhu tidak tersedia: {reason}").into()),
+        };
+        let pawnio = daftar
+            .iter()
+            .find(|r| label(r).contains("PawnIO"))
+            .ok_or("bacaan PawnIO harus ada")?;
+        assert_eq!(label(pawnio), "CPU (PawnIO MSR): suhu paket");
+        assert_eq!(pawnio.celsius.value().copied(), Some(70.0));
+        assert_eq!(pawnio.celsius.quality(), Some(Quality::Reported));
+        assert!(
+            pawnio
+                .celsius
+                .source()
+                .is_some_and(|a| a.as_str().contains("PawnIO modul resmi IntelMSR")),
+            "sumber PawnIO"
+        );
+        assert_eq!(s.throttling.value().copied(), Some(true));
+        assert_eq!(s.throttling.quality(), Some(Quality::Reported));
+        assert!(
+            s.throttling
+                .source()
+                .is_some_and(|a| a.as_str().contains("PawnIO")),
+            "sumber throttling PawnIO"
+        );
+        assert!(alasan_kosong(&s.fans).contains("belum didukung"));
+        assert!(alasan_kosong(&s.voltages).contains("belum didukung"));
+        Ok(())
+    }
+
+    #[test]
+    fn pawnio_terpasang_gagal_membaca_tidak_menyembunyikan_alasan() -> Result<(), Galat> {
+        let sebab = "ioctl_read_msr(0x1B1) gagal (0x80004005)".to_string();
+        let s = susun(
+            Ok(vec![zona("\\_TZ.THM0", 360.0)]),
+            Ok(vec![zona("\\_TZ.THM0", 361.0)]),
+            Err("nvml.dll tidak ada".to_string()),
+            Err("nvml.dll tidak ada".to_string()),
+            crate::pawnio::Bacaan {
+                terpasang: true,
+                sampel: Err(sebab),
+            },
+        )
+        .map_err(|e| format!("susun: {}", e.as_str()))?;
+        let daftar = match &s.temperatures {
+            Value::Present { value, .. } => value,
+            Value::Absent { reason } => return Err(format!("suhu tidak tersedia: {reason}").into()),
+        };
+        let pawnio = daftar
+            .iter()
+            .find(|r| label(r).contains("PawnIO"))
+            .ok_or("bacaan PawnIO harus ada")?;
+        let alasan = alasan_kosong(&pawnio.celsius);
+        assert!(alasan.contains("ioctl_read_msr"), "{alasan}");
+        let throttling = alasan_kosong(&s.throttling);
+        assert!(throttling.contains("PawnIO"), "{throttling}");
+        assert!(throttling.contains("ioctl_read_msr"), "{throttling}");
+        assert!(alasan_kosong(&s.fans).contains("PawnIO terpasang"));
+        Ok(())
+    }
+
+    #[test]
+    fn pawnio_saja_cukup_untuk_bagian_terbaca() -> Result<(), Galat> {
+        let s = susun(
+            Err("zona termal ACPI tidak tersedia".to_string()),
+            Err("zona termal ACPI tidak tersedia".to_string()),
+            Err("nvml.dll tidak ada".to_string()),
+            Err("nvml.dll tidak ada".to_string()),
+            pawnio_ok(Ok(65.0), false),
+        )
+        .map_err(|e| format!("susun: {}", e.as_str()))?;
+        let daftar = match &s.temperatures {
+            Value::Present { value, .. } => value,
+            Value::Absent { reason } => return Err(format!("suhu tidak tersedia: {reason}").into()),
+        };
+        assert!(
+            daftar
+                .iter()
+                .any(|r| r.celsius.value().copied() == Some(65.0)),
+            "suhu PawnIO harus terbaca"
+        );
+        assert_eq!(s.throttling.value().copied(), Some(false));
+        Ok(())
     }
 }

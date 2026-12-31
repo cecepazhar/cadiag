@@ -85,7 +85,7 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
 | `gpu` | Windows: DXGI `EnumAdapters1`/`GetDesc1` + registry kelas Display (`ProviderName`, `DriverVersion`); Linux: sysfs DRM `/sys/class/drm/card*`. Monitor: EDID dari registry `Enum\DISPLAY\*\*\Device Parameters` (enumerasi SetupAPI) atau `/sys/class/drm/*/edid` | `dilaporkan` |
 | `battery` | Windows: `IOCTL_BATTERY_QUERY_TAG` / `_INFORMATION` / `_STATUS` pada perangkat kelas Battery (SetupAPI); Linux: `/sys/class/power_supply/*` bertipe `Battery` | `dilaporkan`; keausan `perkiraan` (turunan) |
 | `ports` | Windows: `GetIfTable2` + registry kelas Net (`Speed & Duplex`), enumerasi SetupAPI (`PCI`, `USB`, kelas Bluetooth), `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX`, `DEVPKEY_PciDevice_CurrentLinkSpeed`/`MaxLinkSpeed`; Linux: `/sys/class/net`, `/sys/bus/usb/devices`, `/sys/bus/pci/devices`, `/sys/class/bluetooth` | `dilaporkan` |
-| `sensors` | Linux: `/sys/class/hwmon/hwmon*` (`name`, `temp*_input`, `fan*_input`, `in*_input`, `*_label`) dan `/sys/devices/system/cpu/cpu*/thermal_throttle`. Windows tanpa driver: zona termal ACPI lewat performance counter PDH `\Thermal Zone Information(*)\High Precision Temperature`/`Temperature`, suhu GPU NVIDIA lewat NVML (`nvml.dll`); kipas, tegangan, throttling, dan GPU AMD/Intel `tidak tersedia` dengan alasan | `dilaporkan` |
+| `sensors` | Linux: `/sys/class/hwmon/hwmon*` (`name`, `temp*_input`, `fan*_input`, `in*_input`, `*_label`) dan `/sys/devices/system/cpu/cpu*/thermal_throttle`. Windows tanpa driver: zona termal ACPI lewat performance counter PDH `\Thermal Zone Information(*)\High Precision Temperature`/`Temperature`, suhu GPU NVIDIA lewat NVML (`nvml.dll`); kipas, tegangan, dan GPU AMD/Intel `tidak tersedia` dengan alasan; PawnIO opsional (bila dipasang pengguna) untuk suhu paket CPU dan throttling lewat MSR | `dilaporkan` |
 | `software` | Windows: registry `Uninstall` 64-bit, 32-bit (`WOW6432Node`), dan `HKCU`; driver dari registry `Control\Class`; update tertunda dari penanda restart Windows Update/CBS. Linux: `/var/lib/dpkg/status`, `rpmdb.sqlite` (RPM), `/proc/modules` | `dilaporkan` |
 | `os` | Windows: registry `CurrentVersion` + `RtlGetVersion`; Linux: `/etc/os-release` + `/proc/sys/kernel/osrelease` | `dilaporkan` |
 
@@ -193,9 +193,11 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
 - Sensor (Linux): hwmon dan `thermal_throttle` dibaca crate `cadiag-sensors`
   lewat `ProbeSensors`; rincian di bagian [Sensor platform](#sensor-platform-cadiag-sensors).
 - Sensor (Windows tanpa driver): zona termal ACPI lewat performance counter
-  PDH (berlabel ACPI, bukan suhu CPU) dan suhu GPU NVIDIA lewat NVML; kipas,
-  tegangan, throttling, serta GPU AMD/Intel `tidak tersedia` dengan alasan.
-  Tidak ada driver yang dipasang dan tidak ada program luar yang dijalankan.
+  PDH (berlabel ACPI, bukan suhu CPU) dan suhu GPU NVIDIA lewat NVML; PawnIO
+  opsional (CD-017) untuk suhu paket CPU dan throttling lewat MSR bila
+  pengguna memasangnya sendiri; kipas, tegangan, serta GPU AMD/Intel `tidak
+  tersedia` dengan alasan beserta tautan situs resmi. Tidak ada driver yang
+  dipasang dan tidak ada program luar yang dijalankan.
 - Di Windows semua probe berjalan tanpa hak administrator. Di Linux probe RAM
   dan board butuh hak administrator karena berkas DMI di sysfs hanya bisa
   dibaca root.
@@ -344,13 +346,14 @@ for p in &daftar {
 
 Tahap 2 (CD-015) menambah pembacaan sensor Linux di crate `cadiag-sensors`
 (hwmon dan `thermal_throttle`); tahap 2 (CD-016) menambah sensor Windows tanpa
-driver (zona termal ACPI lewat PDH dan suhu GPU NVIDIA lewat NVML).
+driver (zona termal ACPI lewat PDH dan suhu GPU NVIDIA lewat NVML);
+tahap 2 (CD-017) menambah PawnIO **opsional** (deteksi, situs resmi, dan baca
+MSR suhu paket CPU serta throttling bila pengguna memasangnya sendiri).
 `cadiag-probe` membungkusnya sebagai `ProbeSensors` untuk bagian `sensors`.
-PawnIO opsional di CD-017; di platform lain `baca()` mengembalikan galat
-beralasan.
+Di platform lain `baca()` mengembalikan galat beralasan.
 
 ```rust
-let sensors = cadiag_sensors::baca()?;   // Linux: /sys; Windows: ACPI (PDH) + NVML
+let sensors = cadiag_sensors::baca()?;   // Linux: /sys; Windows: ACPI (PDH) + NVML + PawnIO opsional
 ```
 
 - **hwmon** (`/sys/class/hwmon/hwmon*`): `name`, `tempN_input` (miliderajat
@@ -403,20 +406,66 @@ Tanpa driver, yang bisa dibaca hanya yang disediakan API resmi Windows:
   `tidak tersedia` dengan alasan, bukan nol.
 - **Kipas, tegangan, dan throttling** tidak punya API resmi Windows tanpa
   driver: ketiganya `tidak tersedia` dengan alasan yang menyebut PawnIO
-  opsional (CD-017).
+  opsional dan tautan <https://pawnio.eu/>.
 - **Nilai yang tidak berubah ditandai meragukan.** Dua sampel diambil
   berjarak `JEDA_SAMPEL_MS` (1000 ms); bacaan yang sama persis ditambah
   `; meragukan: nilai tidak berubah pada dua bacaan berjarak 1000 ms` pada
   label. Ini menandai suhu ACPI yang beku; nilai tetap dilaporkan apa adanya.
 - Nilai di luar rentang wajar (−40..150 °C) menjadi `tidak tersedia` dengan
   alasan; kegagalan bagian hanya bila tidak satu pun suhu terbaca, dan
-  alasannya menyebut sebab ACPI dan NVML.
+  alasannya menyebut sebab ACPI, NVML, dan PawnIO.
 - Uji unit di `crates/cadiag-sensors/src/windows.rs` memakai sampel tiruan
   (label ACPI, penanda meragukan, nilai mustahil, semua medan kosong
   beralasan, galat gabungan); uji nyata di `tests/windows.rs` memeriksa mesin
   ini: tiap medan kosong membawa alasan, tiap nilai membawa mutu dan sumber,
   suhu ACPI berlabel ACPI. Semua panggilan hanya membaca; tidak ada driver,
   service, atau program luar.
+
+Tidak ada dependensi Cargo baru: `cadiag-sensors` tetap hanya `cadiag-model`
+(path). Modul resmi PawnIO `IntelMSR.bin` (0.2.12, LGPL-2.1-or-later) disimpan
+apa adanya di `crates/cadiag-sensors/assets/pawnio/` bersama `COPYING` dan
+`README.md`; `LICENSES-THIRD-PARTY.md` mencatatnya di bagian data pihak ketiga.
+
+### PawnIO opsional (CD-017)
+
+PawnIO (<https://pawnio.eu/>) adalah driver pihak ketiga yang **dipasang
+pengguna sendiri**; CADiag tidak membundel driver, tidak memasangnya diam-diam,
+dan tidak menulis apa pun lewat driver itu. Keputusan lisensi (driver
+GPL-2.0-or-later dengan pengecualian device IO control, `PawnIOLib` dan modul
+resmi LGPL-2.1-or-later) tercatat di bukti tugas CD-017 (`LISENSI-PAWNIO.md`).
+
+- **Deteksi** (`cadiag_sensors::pawnio`): membaca `InstallLocation` dari
+  `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO`, lalu
+  cadangan `%ProgramW6432%\PawnIO` dan `%ProgramFiles%\PawnIO`; terpasang bila
+  `PawnIOLib.dll` ada. Tidak ada yang ditulis atau dipasang.
+- **Situs resmi**: `cadiag_sensors::SITUS_PAWNIO` (`https://pawnio.eu/`) dan
+  `cadiag_sensors::buka_situs_resmi()` untuk membuka situs itu di browser
+  bawaan pengguna (untuk UI; dipanggil atas kehendak pengguna). Semua alasan
+  tanpa PawnIO menyebut tautan ini.
+- **Baca saja**: `PawnIOLib.dll` dimuat dinamis (`LoadLibraryW`), lalu modul
+  resmi bertanda tangan `IntelMSR` versi 0.2.12 (LGPL-2.1-or-later, disimpan
+  apa adanya di `crates/cadiag-sensors/assets/pawnio/`) dimuat lewat
+  `pawnio_open`/`pawnio_load`. CADiag hanya memanggil `pawnio_execute`
+  `ioctl_read_msr` untuk `IA32_TEMPERATURE_TARGET` (`0x1A2`) dan
+  `IA32_PACKAGE_THERM_STATUS` (`0x1B1`); tidak pernah memanggil
+  `ioctl_write_msr` dan menolak MSR di luar dua itu. Suhu paket = TjMax −
+  digital readout; throttling = bit 0 (aktif) atau bit 1 (log) status termal.
+  Label `CPU (PawnIO MSR): suhu paket`, sumber
+  `PawnIO modul resmi IntelMSR: ioctl_read_msr(...)`, mutu `dilaporkan`.
+- **Tanpa PawnIO** semua fungsi lain tetap berjalan: ACPI dan NVML seperti
+  CD-016, ditambah satu bacaan `CPU (PawnIO MSR)` `tidak tersedia` dengan
+  alasan dan tautan. Bila PawnIO terpasang tetapi modul ditolak atau CPU bukan
+  Intel, alasannya disebut, bukan nilai nol.
+- **Belum didukung**: kipas dan tegangan lewat PawnIO (butuh modul LpcIO/EC
+  khusus chip), CPU AMD (modul AMDFamily/RyzenSMU belum dipakai), dan pembacaan
+  lewat `PawnIOUtil.exe`. Semua itu `tidak tersedia` dengan alasan.
+- **Belum diuji nyata**: PC pengembangan tidak memasang driver PawnIO (sesuai
+  aturan), jadi jalur `pawnio_load`/`ioctl_read_msr` belum pernah berjalan di
+  driver sungguhan; yang teruji adalah deteksi, alasan, penolakan MSR di luar
+  daftar, tafsir nilai MSR dengan sampel tiruan, dan semua jalur tanpa PawnIO.
+- Uji unit di `pawnio.rs` (tafsir suhu/throttling, TjMax mustahil, daftar MSR)
+  dan `windows.rs` (alasan+tautan, PawnIO terpasang, PawnIO gagal, PawnIO satu-
+  satunya sumber suhu).
 
 ## Engine dan probe
 

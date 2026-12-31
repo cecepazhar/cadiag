@@ -70,6 +70,24 @@ fn sensor_windows_nyata_setiap_kosong_beralasan() -> Result<(), Galat> {
             .any(|r| r.label.value().is_some_and(|l| l.contains("ACPI"))),
         "harus ada bacaan berlabel ACPI"
     );
+    assert!(
+        daftar
+            .iter()
+            .any(|r| r.label.value().is_some_and(|l| l.contains("PawnIO"))),
+        "harus ada bacaan berlabel PawnIO (beralasan bila PawnIO tidak terpasang)"
+    );
+    if let Some(pawnio) = daftar
+        .iter()
+        .find(|r| r.label.value().is_some_and(|l| l.contains("PawnIO")))
+        && let Value::Absent { reason } = &pawnio.celsius
+        && reason.as_str().contains("tidak terpasang")
+    {
+        assert!(
+            reason.as_str().contains("https://pawnio.eu"),
+            "alasan tanpa PawnIO harus memuat situs resmi: {}",
+            reason.as_str()
+        );
+    }
 
     let mut terbaca = 0usize;
     for r in daftar {

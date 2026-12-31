@@ -903,6 +903,14 @@ fn sensors_json_terurai_dan_platform_benar() -> Result<(), Galat> {
                     .is_some_and(|l| l.contains("ACPI"))),
                 "harus ada bacaan berlabel ACPI"
             );
+            assert!(
+                daftar.iter().any(|r| r
+                    .get("label")
+                    .and_then(|l| l.get("value"))
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|l| l.contains("PawnIO"))),
+                "harus ada bacaan berlabel PawnIO"
+            );
             let alasan_kipas = data
                 .get("fans")
                 .and_then(|f| f.get("reason"))

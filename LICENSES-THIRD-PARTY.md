@@ -8,6 +8,19 @@ boleh dipakai.
 Diperiksa otomatis oleh `node scripts/cek-lisensi.mjs` (lihat
 `.github/workflows/ci.yml`).
 
+### Data pihak ketiga (bukan dependensi Cargo)
+
+Modul resmi PawnIO berlisensi LGPL-2.1-or-later (kode dan data LGPL, bukan
+GPL); ia hanya data yang dimuat ke driver PawnIO milik pengguna secara
+opsional, tidak ditautkan ke CADiag, dan disimpan apa adanya beserta teks
+lisensinya.
+
+| Nama | Versi | Lisensi | Dipakai oleh |
+|---|---|---|---|
+| PawnIO.Modules IntelMSR | 0.2.12 | LGPL-2.1-or-later | cadiag-sensors (modul opsional, tidak ditautkan; `crates/cadiag-sensors/assets/pawnio/`) |
+
+### Dependensi Cargo
+
 | Nama | Versi | Lisensi | Dipakai oleh |
 |---|---|---|---|
 | anstyle | 1.0.15 | MIT OR Apache-2.0 | clap_builder |

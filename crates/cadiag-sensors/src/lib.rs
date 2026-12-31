@@ -6,7 +6,13 @@
 //! Tahap 2 (CD-016): sensor Windows tanpa driver di [`windows`]: zona termal
 //! ACPI lewat performance counter PDH (berlabel ACPI, bukan suhu CPU), suhu GPU
 //! NVIDIA lewat NVML resmi, dan alasan untuk kipas, tegangan, throttling, serta
-//! API AMD/Intel yang belum didukung. PawnIO opsional di CD-017.
+//! API AMD/Intel yang belum didukung.
+//!
+//! Tahap 2 (CD-017): PawnIO **opsional** di [`pawnio`] (Windows): deteksi
+//! pemasangan tanpa memasang driver, [`SITUS_PAWNIO`] dan
+//! [`buka_situs_resmi`] untuk situs resminya, serta baca MSR saja (suhu paket
+//! CPU dan throttling) lewat modul resmi bertanda tangan `IntelMSR`. Tanpa
+//! PawnIO semua fitur lain tetap berjalan.
 //!
 //! Aturan yang dijaga modul ini:
 //!
@@ -29,6 +35,9 @@
 #![cfg_attr(not(windows), deny(unsafe_code))]
 
 mod hwmon;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod pawnio;
 mod throttle;
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -39,6 +48,8 @@ use std::path::Path;
 use cadiag_model::{Reason, Sensors, Source, Value};
 
 pub use hwmon::{KIPAS_MAKS_RPM, SUHU_MAKS_C, SUHU_MIN_C, TEGANGAN_MAKS_V, nama_chip};
+#[cfg(windows)]
+pub use pawnio::{SITUS_PAWNIO, buka_situs_resmi};
 #[cfg(windows)]
 pub use windows::JEDA_SAMPEL_MS;
 
@@ -68,9 +79,11 @@ pub fn baca() -> Result<Sensors, Reason> {
 
 /// Sensor platform ini.
 ///
-/// Di Windows tanpa driver: zona termal ACPI lewat performance counter PDH
-/// dan suhu GPU NVIDIA lewat NVML resmi; kipas, tegangan, dan throttling
-/// `tidak tersedia` dengan alasan yang menyebut PawnIO opsional (CD-017).
+/// Di Windows tanpa driver: zona termal ACPI lewat performance counter PDH,
+/// suhu GPU NVIDIA lewat NVML resmi, dan PawnIO opsional (bila dipasang
+/// pengguna) untuk suhu paket CPU serta throttling lewat MSR. Kipas, tegangan,
+/// dan medan yang tidak terbaca `tidak tersedia` dengan alasan yang menyebut
+/// PawnIO opsional dan situs resminya.
 #[cfg(windows)]
 pub fn baca() -> Result<Sensors, Reason> {
     windows::baca()
