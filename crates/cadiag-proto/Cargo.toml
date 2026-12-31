@@ -9,3 +9,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+cadiag-model = { path = "../cadiag-model" }
+# Backend Rust murni (miniz_oxide); tanpa pustaka C dan tanpa kode GPL.
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+# Hanya untuk badan `snapshot` yang skemanya milik cadiag-model.
+serde_json = "1"

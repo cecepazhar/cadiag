@@ -30,6 +30,59 @@ ditolak oleh tipe data dan oleh pembaca JSON. Berkas acuan ada di
 `crates/cadiag-model/tests/fixtures/snapshot.json`; uji memastikan berkas itu sama
 persis dengan hasil serialisasi.
 
+## Protokol agen dan server
+
+`crates/cadiag-proto` memuat pesan agen dan server menurut 03-Data-Protokol-Keamanan
+bagian 3. Pesan adalah JSON terkompresi zlib di dalam bingkai 10 bita:
+
+```text
+0..4   "CDGP"
+4      versi protokol (u8)
+5      metode kompresi (1 = zlib)
+6..10  panjang JSON setelah dekompresi (u32 big-endian)
+10..   zlib(JSON)
+```
+
+- Versi protokol yang dilayani: versi saat ini (`VERSI_PROTOKOL = 1`) dan satu versi
+  sebelumnya. Versi 0 tidak pernah diterbitkan sehingga ditolak sebagai versi lama;
+  versi di atas versi saat ini ditolak sebagai versi baru. Versi di kepala bingkai
+  wajib sama dengan `protocol` di JSON.
+- Batas ukuran 5 MiB (`5 * 1024 * 1024` bita) berlaku untuk JSON setelah dekompresi
+  dan untuk isi terkompresi. Panjang yang dinyatakan di kepala bingkai wajib sama
+  dengan hasil dekompresi. Pembaca berhenti satu bita setelah panjang yang
+  dinyatakan, sehingga bom kompresi ditolak tanpa menghabiskan memori. Hanya zlib
+  (metode 1) yang diterima; bita sisa setelah aliran zlib ditolak.
+- Amplop JSON hanya boleh memuat `protocol`, `id`, dan `message`. Pengurai JSON
+  amplop ditulis sendiri di crate ini: ketat, tanpa komentar, tanpa koma di ujung,
+  tanpa kunci ganda, tanpa nol di depan, berbatas kedalaman 64. Medan asing, tipe
+  yang salah, angka pecahan untuk bilangan bulat, dan versi yang tidak cocok
+  ditolak. Badan `snapshot` diserahkan ke skema `cadiag-model`.
+- Tipe pesan tertutup: `enroll` (token, `machine_id`, `public_key`), `challenge`
+  (`nonce`), `auth` (`agent_id`, `nonce`, `signature`), `snapshot` (`snapshot`),
+  `command` (`command`), dan `ack` (`ref`, `status`). `Pesan::dari_bingkai_agen`
+  menolak pesan yang bukan milik arah agen ke server, dan
+  `Pesan::dari_bingkai_server` sebaliknya.
+- Perintah server adalah daftar tertutup: `RescanAll`, `SmartRefresh`,
+  `CpuTestShort` (60 detik), `RamTestQuick`, dan `SetInterval`. `SetInterval`
+  wajib membawa `seconds` 30 sampai 3600. Tidak ada perintah yang membawa teks
+  bebas, path berkas, atau URL; medan tambahan seperti `text`, `path`, atau `url`
+  ditolak.
+- Setiap penolakan berupa `Galat` beralasan dengan teks Indonesia (`pesan_id`) dan
+  Inggris (`pesan_en`). Tidak ada `unwrap`, `expect`, indexing tanpa pemeriksaan,
+  atau `unsafe`. Uji `fuzz` singkat memberi 4.000 masukan bita acak, 3.000 mutasi
+  bingkai sah, dan 2.000 mutasi JSON tanpa panic.
+
+```rust
+use cadiag_proto::{IdPesan, IsiPesan, Perintah, Pesan};
+
+let pesan = Pesan::new(
+    IdPesan::new("pesan-001")?,
+    IsiPesan::Perintah(Perintah::SetInterval { detik: 60 }),
+);
+let bingkai = pesan.ke_bingkai()?;
+let diterima = Pesan::dari_bingkai_server(&bingkai)?;
+```
+
 ## Penilaian kesehatan
 
 `crates/cadiag-rules` menilai snapshot dengan aturan tetap tahap 1
