@@ -467,6 +467,47 @@ resmi LGPL-2.1-or-later) tercatat di bukti tugas CD-017 (`LISENSI-PAWNIO.md`).
   dan `windows.rs` (alasan+tautan, PawnIO terpasang, PawnIO gagal, PawnIO satu-
   satunya sumber suhu).
 
+## Uji RAM (`cadiag-tests`)
+
+Tahap 3 (CD-020) menambah uji RAM kosong yang dapat dipakai aplikasi (FR-14)
+di `crates/cadiag-tests`. Crate ini hanya memakai `std` (tanpa dependensi
+pihak ketiga).
+
+```rust
+let laporan = cadiag_tests::uji_ram(256 * 1024 * 1024)?; // batas tetap ditegakkan
+println!("{} GB diuji, lulus={}", laporan.gb_diuji(), laporan.lulus());
+```
+
+- **Tiga pola** dijalankan berurutan pada satu penyangga `Vec<u8>` milik proses
+  ini: **tetap** (`Pola::Tetap { bita }`, semua bita sama), **acak**
+  (`Pola::Acak { benih }`, aliran SplitMix64 deterministik), dan **alamat**
+  (`Pola::Alamat { benih }`, kata diturunkan dari alamat selnya). Pengisian dan
+  pemeriksaan deterministik sehingga tidak perlu salinan pembanding; RAM yang
+  dipakai tidak berlipat dua. Penyangga yang panjangnya bukan kelipatan 8
+  ditangani sampai bita sisa.
+- **Batas keselamatan** (02-Arsitektur bagian 5): `batas_uji_ram(tersedia)`
+  menghitung `min(70% RAM kosong, RAM kosong - 1 GiB)`. Ukuran yang benar-benar
+  diuji selalu `min(permintaan, batas)`. RAM kosong ≤ 1 GiB ditolak dengan
+  alasan dua bahasa. Sisa 1 GiB dipilih (bukan 1 GB desimal) agar selalu
+  memenuhi syarat minimal 1 GB.
+- **Laporan GB**: `LaporanUjiRam` membawa `bytes_diuji`, `gb_diuji()` (1 GB =
+  1.000.000.000 bita), `gib_diuji()` (1 GiB = 2^30 bita), hasil tiap pola, dan
+  `teks_ringkas(Bahasa)` dalam Bahasa Indonesia dan Inggris.
+- **Kesalahan buatan**: `periksa_pola` melaporkan jumlah ketidakcocokan beserta
+  offset, nilai diharapkan, dan nilai terbaca (16 contoh pertama);
+  `suntik_kesalahan_bita` membalik satu bit di penyangga milik pemanggil untuk
+  membuktikan kesalahan terdeteksi pada offset yang tepat.
+- **Tanpa hak khusus dan tanpa menyentuh proses lain**: RAM kosong dibaca lewat
+  `GlobalMemoryStatusEx` (Windows, pembungkus `unsafe` kecil dengan komentar
+  `SAFETY`) atau `/proc/meminfo` (Linux). Alokasi memakai `Vec::try_reserve_exact`
+  agar kegagalan menjadi galat beralasan, bukan abort. Tidak ada API memori
+  proses lain (`tests/tanpa_tulis.rs` memindai sumber untuk itu dan memastikan
+  hanya `std` yang dipakai).
+- **Alat bukti**: `cargo run -p cadiag-tests --example ram -- 256` menjalankan
+  uji nyata 256 MB (dibatasi batas aman), mencetak GB yang diuji, lalu
+  membuktikan kesalahan buatan terdeteksi. Uji `tests/ram.rs` menjalankan uji
+  nyata kecil dan memeriksa batas serta deteksi kesalahan.
+
 ## Engine dan probe
 
 `crates/cadiag-probe` menetapkan trait `Probe` (satu probe mengisi satu bagian
