@@ -113,16 +113,23 @@ const TERLARANG_MEMORI: [&str; 9] = [
     "SetThreadContext",
 ];
 
-fn sumber_crate() -> Result<Vec<PathBuf>, Galat> {
-    let akar = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut berkas = Vec::new();
+fn kumpulkan_sumber(akar: &Path, keluar: &mut Vec<PathBuf>) -> Result<(), Galat> {
     for entri in std::fs::read_dir(akar)? {
         let entri = entri?;
         let jalur = entri.path();
-        if jalur.extension().and_then(|e| e.to_str()) == Some("rs") {
-            berkas.push(jalur);
+        if jalur.is_dir() {
+            kumpulkan_sumber(&jalur, keluar)?;
+        } else if jalur.extension().and_then(|e| e.to_str()) == Some("rs") {
+            keluar.push(jalur);
         }
     }
+    Ok(())
+}
+
+fn sumber_crate() -> Result<Vec<PathBuf>, Galat> {
+    let akar = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut berkas = Vec::new();
+    kumpulkan_sumber(&akar, &mut berkas)?;
     berkas.sort();
     Ok(berkas)
 }
@@ -168,6 +175,80 @@ fn unsafe_hanya_di_memori_platform() -> Result<(), Galat> {
     assert!(
         memori.contains("SAFETY:"),
         "blok unsafe tanpa komentar SAFETY"
+    );
+    Ok(())
+}
+
+#[test]
+fn tulis_berkas_hanya_di_modul_kecepatan_berkas() -> Result<(), Galat> {
+    const TOKEN_TULIS: [&str; 5] = [
+        "std::fs::write",
+        "File::create",
+        "OpenOptions",
+        "write_all",
+        "std::fs::File",
+    ];
+    let akar = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let berkas_izin = akar.join("kecepatan").join("berkas.rs");
+    let mut baca_izin = false;
+    for jalur in sumber_crate()? {
+        if jalur == berkas_izin {
+            baca_izin = true;
+            continue;
+        }
+        let isi = std::fs::read_to_string(&jalur)?;
+        for token in TOKEN_TULIS {
+            assert!(
+                !isi.contains(token),
+                "{} memuat API tulis berkas {token:?} di luar modul berkas sementara",
+                jalur.display()
+            );
+        }
+    }
+    assert!(baca_izin, "src/kecepatan/berkas.rs harus ada");
+
+    let berkas = std::fs::read_to_string(&berkas_izin)?;
+    let produksi = berkas.split("#[cfg(test)]").next().unwrap_or("");
+    for wajib in [
+        "impl Drop",
+        "remove_file",
+        "create_new",
+        "std::env::temp_dir",
+        "cadiag-speed-",
+    ] {
+        assert!(
+            produksi.contains(wajib),
+            "src/kecepatan/berkas.rs wajib memuat {wajib:?} di kode produksi"
+        );
+    }
+    for larangan in [
+        "wrmsr",
+        "WriteFile",
+        "DeviceIoControl",
+        "remove_dir_all",
+        "remove_dir",
+        "set_permissions",
+        "set_len",
+    ] {
+        assert!(
+            !produksi.contains(larangan),
+            "src/kecepatan/berkas.rs memuat {larangan:?} di kode produksi yang dilarang"
+        );
+    }
+    // Pembersih folder uji hanya boleh ada di bagian uji.
+    let uji = berkas
+        .split_once("#[cfg(test)]")
+        .map(|(_, sesudah)| sesudah)
+        .unwrap_or("");
+    assert!(
+        uji.contains("remove_dir_all"),
+        "bagian uji berkas.rs harus membersihkan folder sementara uji"
+    );
+
+    let modul = std::fs::read_to_string(akar.join("kecepatan").join("mod.rs"))?;
+    assert!(
+        !modul.contains("std::fs"),
+        "pengukuran kecepatan hanya boleh menyentuh berkas lewat src/kecepatan/berkas.rs"
     );
     Ok(())
 }

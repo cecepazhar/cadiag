@@ -31,6 +31,12 @@
 //! keras; integrasi `cpal` ada di [`audio::perangkat`] dan tidak pernah
 //! menyimpan suara ke disk.
 //!
+//! Tahap 3 (CD-022): uji kewajaran kecepatan FR-15 di [`kecepatan`]: CPU, RAM,
+//! dan berkas sementara milik sendiri. Tanpa skor atau peringkat; setiap nilai
+//! dibandingkan dengan rentang wajar yang sumbernya selalu ditampilkan.
+//! Berkas sementara hanya dibuat dengan persetujuan pengguna di folder temp
+//! dan selalu dihapus lewat penjaga `Drop`, termasuk saat dibatalkan.
+//!
 //! Aturan keamanan:
 //!
 //! - Hanya membaca RAM milik proses ini lewat `Vec<u8>`; tidak ada API yang
@@ -56,6 +62,7 @@ mod frekuensi_linux;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod frekuensi_windows;
+mod kecepatan;
 mod memori;
 mod pola;
 mod ram;
@@ -64,6 +71,12 @@ mod sumber;
 mod teks;
 
 pub use batas::{BatasUji, GIB, PERSEN_MAKS, SISA_MINIMAL_BYTES, batas_uji_ram};
+pub use kecepatan::{
+    ACUAN_CPU, ACUAN_DISK_BACA, ACUAN_DISK_TULIS, ACUAN_RAM, DURASI_CPU_BAKU, DURASI_RAM_BAKU,
+    HasilUkur, Kewajaran, LaporanKecepatan, Medan, NilaiKecepatan, OpsiKecepatan, RentangWajar,
+    Satuan, StatusBerkas, UKURAN_BERKAS_BAKU_BYTES, UKURAN_BERKAS_MAKS_BYTES,
+    UKURAN_RAM_BAKU_BYTES, UKURAN_RAM_MAKS_BYTES, jalankan_uji_kecepatan,
+};
 pub use memori::{StatusMemori, status_memori};
 pub use pola::{
     HasilPola, Kesalahan, MAKS_CONTOH, Pola, isi_pola, periksa_pola, suntik_kesalahan_bita,
