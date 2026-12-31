@@ -56,6 +56,15 @@ jobs:
       - name: Uji pemeriksa lisensi
         run: node --test scripts/cek-lisensi.test.mjs
 
+      - name: Periksa dua bahasa UI (FR-53)
+        run: node scripts/cek-bahasa.mjs
+
+      - name: Periksa aksesibilitas dan kontras (FR-53)
+        run: node scripts/cek-aksesibilitas.mjs
+
+      - name: Uji pemeriksa bahasa dan aksesibilitas
+        run: node --test scripts/cek-bahasa.test.mjs scripts/cek-aksesibilitas.test.mjs
+
       - name: Periksa ikatan tipe cocok dengan model Rust
         run: cargo run -p cadiag-bindings -- --check packages/ui/src/lib/bindings
 

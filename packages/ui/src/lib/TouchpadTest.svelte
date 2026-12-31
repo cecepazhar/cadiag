@@ -95,8 +95,14 @@
 
   <p class="mt-2 text-xs text-[var(--ca-text-secondary)]">{t(locale, 'touchpadNote')}</p>
 
+  <!-- Pad sentuh adalah area interaktif (role application) yang harus dapat
+       difokus dari papan ketik; Svelte menganggap div noninteraktif sehingga
+       peringatan tabindex diabaikan di sini. Pemeriksa a11y repo tetap
+       mewajibkan role dan tabindex untuk elemen ber-handler. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     role="application"
+    tabindex="0"
     aria-label={t(locale, 'touchpadPad')}
     class="mt-3 flex h-36 cursor-crosshair touch-none select-none items-center justify-center rounded-md border border-dashed border-[var(--ca-border-hover)] bg-[var(--ca-surface-base)] p-3 text-center text-xs text-[var(--ca-text-secondary)]"
     onpointerdown={pointerTurun}

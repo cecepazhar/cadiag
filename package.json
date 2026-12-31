@@ -18,6 +18,10 @@
     "build:desktop": "pnpm --filter @cadiag/desktop build",
     "test:desktop": "pnpm --filter @cadiag/desktop test",
     "bindings": "cargo run -p cadiag-bindings -- packages/ui/src/lib/bindings",
-    "bindings:check": "cargo run -p cadiag-bindings -- --check packages/ui/src/lib/bindings"
+    "bindings:check": "cargo run -p cadiag-bindings -- --check packages/ui/src/lib/bindings",
+    "cek:bahasa": "node scripts/cek-bahasa.mjs",
+    "cek:aksesibilitas": "node scripts/cek-aksesibilitas.mjs",
+    "test:bahasa": "node --test scripts/cek-bahasa.test.mjs",
+    "test:aksesibilitas": "node --test scripts/cek-aksesibilitas.test.mjs"
   }
 }
