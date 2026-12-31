@@ -44,6 +44,8 @@ const HKCU: Hkey = 0x8000_0001;
 /// Sumber total RAM.
 pub const SUMBER_MEMORI_TOTAL: &str = "GlobalMemoryStatusEx.ullTotalPhys";
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi kernel32 (winbase.h);
+// semua panggilannya ada di pembungkus kecil berkomentar SAFETY dan diuji.
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetSystemFirmwareTable(sig: u32, id: u32, buf: *mut c_void, ukuran: u32) -> u32;
@@ -70,11 +72,15 @@ unsafe extern "system" {
     fn CloseHandle(h: *mut c_void) -> i32;
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi ntdll (wdm.h/ntddk.h);
+// RtlGetVersion hanya menulis struct versi milik pemanggil.
 #[link(name = "ntdll")]
 unsafe extern "system" {
     fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32;
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi advapi32 (winreg.h);
+// semua panggilan hanya membaca kunci dan nilai registry.
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn RegOpenKeyExW(kunci: Hkey, sub: *const u16, opsi: u32, akses: u32, hasil: *mut Hkey) -> i32;
@@ -452,13 +458,7 @@ pub fn sistem_operasi() -> Os {
         sumber("std::env::consts::ARCH"),
     );
 
-    let dipasang = match reg_u32("InstallDate") {
-        Some(detik) => Value::reported(
-            tanggal_utc(i64::from(detik)),
-            sumber("registry CurrentVersion InstallDate (detik epoch)"),
-        ),
-        None => Value::absent(alasan("registry CurrentVersion tidak memuat InstallDate")),
-    };
+    let dipasang = tanggal_pasang(reg_u32("InstallDate"));
 
     Os {
         name: nama,
@@ -466,6 +466,21 @@ pub fn sistem_operasi() -> Os {
         build: build_teks,
         architecture: arsitektur,
         installed_at: dipasang,
+    }
+}
+
+/// Tanggal pemasangan Windows dari `InstallDate` (detik epoch).
+///
+/// Nilai 0 berarti tidak diisi; tidak boleh berubah menjadi 1970-01-01.
+fn tanggal_pasang(detik: Option<u32>) -> Value<String> {
+    match detik.filter(|d| *d > 0) {
+        Some(detik) => Value::reported(
+            tanggal_utc(i64::from(detik)),
+            sumber("registry CurrentVersion InstallDate (detik epoch)"),
+        ),
+        None => Value::absent(alasan(
+            "registry CurrentVersion tidak memuat InstallDate atau nilainya 0",
+        )),
     }
 }
 
@@ -549,11 +564,15 @@ struct SpDevinfoData {
     reserved: usize,
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi dxgi (dxgi.h);
+// pembuatan factory COM dan pemanggilan vtable ada di pembungkus ber-SAFETY.
 #[link(name = "dxgi")]
 unsafe extern "system" {
     fn CreateDXGIFactory1(riid: *const Guid, pp_factory: *mut *mut c_void) -> i32;
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi setupapi (setupapi.h);
+// semua panggilan hanya membaca perangkat yang hadir.
 #[link(name = "setupapi")]
 unsafe extern "system" {
     fn SetupDiGetClassDevsW(
@@ -602,6 +621,8 @@ struct SpDeviceInterfaceData {
 }
 
 /// Penunjuk fungsi ke-`indeks` dari tabel virtual objek COM.
+///
+/// # Safety
 ///
 /// Pemanggil wajib memastikan `objek` menunjuk objek COM yang sah untuk
 /// antarmuka dengan tata letak tabel yang dipakai dan `indeks` ada di dalam
@@ -1367,12 +1388,16 @@ struct MibIfRow2 {
     _sisa: [u64; 6],
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi iphlpapi (netioapi.h);
+// GetIfTable2 mengalokasikan tabel yang dibebaskan dengan FreeMibTable.
 #[link(name = "iphlpapi")]
 unsafe extern "system" {
     fn GetIfTable2(tabel: *mut *mut MibIfTable2) -> u32;
     fn FreeMibTable(memori: *mut c_void);
 }
 
+// SAFETY: deklarasi FFI ini mengikuti tanda tangan resmi setupapi (setupapi.h);
+// semua panggilan hanya membaca properti perangkat.
 #[link(name = "setupapi")]
 unsafe extern "system" {
     fn SetupDiGetDeviceRegistryPropertyW(
@@ -2155,15 +2180,39 @@ const KUNCI_WU_REBOOT: &str =
 const KUNCI_CBS_REBOOT: &str =
     "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending";
 
-/// Benar bila kunci registry di bawah HKLM ada.
-fn reg_kunci_ada(subkunci: &str) -> bool {
-    match reg_buka(HKLM, subkunci) {
-        Some(kunci) => {
-            reg_tutup(kunci);
-            true
-        }
-        None => false,
+/// Kode galat Windows untuk kunci atau nilai yang memang tidak ada.
+const ERROR_FILE_NOT_FOUND: i32 = 2;
+
+/// Menggolongkan hasil `RegOpenKeyExW`: kunci ada, tidak ada, atau galat lain.
+fn klasifikasi_kunci(rc: i32) -> Result<bool, i32> {
+    match rc {
+        0 => Ok(true),
+        ERROR_FILE_NOT_FOUND => Ok(false),
+        lain => Err(lain),
     }
+}
+
+/// Apakah kunci registry di bawah HKLM ada.
+///
+/// Galat selain "tidak ada" (misalnya akses ditolak) menjadi alasan, bukan
+/// dianggap tidak ada, agar kegagalan baca tidak tampil seperti tidak ada
+/// update tertunda.
+fn status_kunci_hklm(subkunci: &str) -> Result<bool, Reason> {
+    let sub = lebar(subkunci);
+    let mut kunci: Hkey = 0;
+    // SAFETY: `sub` berakhiran nol dan hidup selama panggilan; `kunci` milik kita.
+    let rc = unsafe { RegOpenKeyExW(HKLM, sub.as_ptr(), 0, KEY_READ, &mut kunci) };
+    let ada = klasifikasi_kunci(rc)
+        .map_err(|kode| alasan(format!("registry {subkunci} tidak terbaca (kode {kode})")))?;
+    if ada {
+        if kunci == 0 {
+            return Err(alasan(format!(
+                "registry {subkunci} tidak memberi handle kunci"
+            )));
+        }
+        reg_tutup(kunci);
+    }
+    Ok(ada)
 }
 
 /// Semua entri bernama dari satu akar kunci `Uninstall` pada `root`.
@@ -2282,8 +2331,8 @@ pub fn driver_terpasang() -> Result<Vec<MentahEntri>, Reason> {
 /// Update Windows yang menunggu restart menurut penanda registry Windows
 /// Update dan Component Based Servicing.
 pub fn update_tertunda() -> Result<Vec<PendingUpdate>, Reason> {
-    let wu = reg_kunci_ada(KUNCI_WU_REBOOT);
-    let cbs = reg_kunci_ada(KUNCI_CBS_REBOOT);
+    let wu = status_kunci_hklm(KUNCI_WU_REBOOT)?;
+    let cbs = status_kunci_hklm(KUNCI_CBS_REBOOT)?;
     Ok(update_dari_tanda(wu, cbs))
 }
 
@@ -2385,6 +2434,35 @@ mod tests {
         assert_eq!(nama_windows("Windows 10 Pro", 19_045), "Windows 10 Pro");
         assert_eq!(nama_windows("Windows 10 Pro", 22_631), "Windows 11 Pro");
         assert_eq!(nama_windows("Windows 11 Home", 22_631), "Windows 11 Home");
+    }
+
+    #[test]
+    fn klasifikasi_kunci_registry_membedakan_hilang_dan_galat() {
+        assert_eq!(klasifikasi_kunci(0), Ok(true));
+        assert_eq!(klasifikasi_kunci(ERROR_FILE_NOT_FOUND), Ok(false));
+        assert_eq!(klasifikasi_kunci(5), Err(5));
+        assert_eq!(klasifikasi_kunci(-1), Err(-1));
+        // Kunci yang benar-benar ada di PC ini harus terbaca sebagai ada.
+        let terbaca = status_kunci_hklm(SUBKUNCI);
+        assert_eq!(terbaca.ok(), Some(true), "CurrentVersion harus ada");
+        // Kunci yang tidak ada harus `false`, bukan galat.
+        let hilang = status_kunci_hklm("SOFTWARE\\CADiagTidakAda-CD018");
+        assert_eq!(hilang.ok(), Some(false));
+    }
+
+    #[test]
+    fn tanggal_pasang_nol_menjadi_alasan() {
+        for kosong in [None, Some(0)] {
+            let v = tanggal_pasang(kosong);
+            assert!(v.value().is_none(), "0 tidak boleh menjadi 1970: {v:?}");
+            let teks = v.reason().map(|r| r.as_str()).unwrap_or_default();
+            assert!(teks.contains("InstallDate"), "{teks}");
+        }
+        let sah = tanggal_pasang(Some(1_700_000_000));
+        assert_eq!(
+            sah.value().map(String::as_str),
+            Some("2023-11-14T22:13:20Z")
+        );
     }
 
     #[test]

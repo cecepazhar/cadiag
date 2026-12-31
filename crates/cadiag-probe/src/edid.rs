@@ -535,7 +535,7 @@ fn urai_ekstensi(blok: &[u8], catatan: &mut Vec<String>) -> Option<Ekstensi> {
     }
 
     let mut pos = awal_dtd;
-    while pos + 18 < BLOK {
+    while pos + 18 <= BLOK {
         let Some(desc) = blok.get(pos..pos + 18) else {
             break;
         };
@@ -610,6 +610,73 @@ mod tests {
         assert!((k.gy_f() - 0.600).abs() < 0.001);
         assert_eq!(nama_gamut(&k), Some("sRGB"));
         assert!(kromatisitas_dari(&[0u8; 10]).is_none());
+    }
+
+    /// Melengkapi bita checksum satu blok 128 bita agar jumlahnya nol.
+    fn perbaiki_checksum(blok: &mut [u8]) {
+        let mut jumlah: u8 = 0;
+        for b in blok.get(..BLOK - 1).unwrap_or(&[]).iter() {
+            jumlah = jumlah.wrapping_add(*b);
+        }
+        if let Some(last) = blok.get_mut(BLOK - 1) {
+            *last = jumlah.wrapping_neg();
+        }
+    }
+
+    #[test]
+    fn dtd_terakhir_di_ujung_blok_cea_terbaca() {
+        let mut data = vec![0u8; 2 * BLOK];
+        if let Some(dasar) = data.get_mut(..BLOK) {
+            if let Some(kepala) = dasar.get_mut(..8) {
+                kepala.copy_from_slice(&KEPALA);
+            }
+            if let Some(byte) = dasar.get_mut(126) {
+                *byte = 1; // satu blok ekstensi
+            }
+            perbaiki_checksum(dasar);
+        }
+        let mut dtd = [0u8; 18];
+        let jam: u16 = 14_850; // 148.5 MHz dalam satuan 10 kHz
+        if let Some(b) = dtd.get_mut(..2) {
+            b.copy_from_slice(&jam.to_le_bytes());
+        }
+        if let Some(byte) = dtd.get_mut(2) {
+            *byte = 0x80; // lebar aktif 1920 = 0x780
+        }
+        if let Some(byte) = dtd.get_mut(4) {
+            *byte = 0x70; // nibble atas lebar 0x7
+        }
+        if let Some(byte) = dtd.get_mut(5) {
+            *byte = 0x38; // tinggi aktif 1080 = 0x438
+        }
+        if let Some(byte) = dtd.get_mut(7) {
+            *byte = 0x40; // nibble atas tinggi 0x4
+        }
+        if let Some(blok) = data.get_mut(BLOK..2 * BLOK) {
+            if let Some(byte) = blok.get_mut(0) {
+                *byte = 0x02; // CEA-861
+            }
+            if let Some(byte) = blok.get_mut(1) {
+                *byte = 0x03;
+            }
+            if let Some(byte) = blok.get_mut(2) {
+                *byte = 110; // awal area DTD: tepat 18 bita terakhir
+            }
+            if let Some(tujuan) = blok.get_mut(110..128) {
+                tujuan.copy_from_slice(&dtd);
+            }
+            perbaiki_checksum(blok);
+        }
+        let edid = urai(&data).unwrap_or_else(|e| panic!("EDID harus terurai: {e}"));
+        let e = edid
+            .ekstensi
+            .first()
+            .unwrap_or_else(|| panic!("ekstensi harus ada"));
+        let t = e
+            .timing
+            .first()
+            .unwrap_or_else(|| panic!("DTD di ujung blok CEA tidak boleh hilang"));
+        assert_eq!((t.lebar, t.tinggi, t.jam_piksel_khz), (1920, 1080, 148_500));
     }
 
     #[test]

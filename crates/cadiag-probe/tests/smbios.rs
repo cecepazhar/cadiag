@@ -460,6 +460,20 @@ fn fixture_pc_terpotong_tetap_terbaca_sebagian() {
 }
 
 #[test]
+fn versi_smbios_nol_dianggap_tidak_tersedia() {
+    let mut raw = vec![0u8; 8 + 4];
+    // Kepala: dipakai 0, versi 0.0, panjang tabel 4.
+    if let Some(panjang) = raw.get_mut(4..8) {
+        panjang.copy_from_slice(&4u32.to_le_bytes());
+    }
+    let tabel = smbios::urai_raw(&raw).unwrap_or_else(|e| panic!("kepala harus sah: {e}"));
+    assert_eq!(
+        tabel.versi, None,
+        "versi 0.0 tidak boleh menjadi nomor versi"
+    );
+}
+
+#[test]
 fn struktur_aksesor_offset_aman() {
     let s = Struktur {
         jenis: 1,

@@ -184,6 +184,7 @@ fn beberapa_chip_terbaca_dengan_label_dan_satuan() -> Result<(), Galat> {
 fn nama_chip_umum_dikenali_dan_lainnya_none() {
     assert_eq!(nama_chip("coretemp"), Some("CPU Intel (coretemp)"));
     assert_eq!(nama_chip("k10temp"), Some("CPU AMD (k10temp)"));
+    assert_eq!(nama_chip("k8temp"), Some("CPU AMD (k8temp)"));
     assert_eq!(nama_chip("nct6775"), Some("Pemantau board Nuvoton (nct)"));
     assert_eq!(nama_chip("it8688"), Some("Pemantau board ITE (it87)"));
     assert!(nama_chip("acpitz").is_some_and(|l| l.contains("bukan pengganti suhu CPU")));

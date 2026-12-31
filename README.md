@@ -89,6 +89,9 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
 | `software` | Windows: registry `Uninstall` 64-bit, 32-bit (`WOW6432Node`), dan `HKCU`; driver dari registry `Control\Class`; update tertunda dari penanda restart Windows Update/CBS. Linux: `/var/lib/dpkg/status`, `rpmdb.sqlite` (RPM), `/proc/modules` | `dilaporkan` |
 | `os` | Windows: registry `CurrentVersion` + `RtlGetVersion`; Linux: `/etc/os-release` + `/proc/sys/kernel/osrelease` | `dilaporkan` |
 
+Nilai 0 pada `InstallDate` dan versi SMBIOS 0.0 tidak diubah menjadi tanggal
+1970 atau nomor versi karangan: keduanya `tidak tersedia` dengan alasan.
+
 - Parser SMBIOS dan pembaca CPUID ditulis sendiri di `smbios.rs` dan `cpuid.rs`
   (tanpa crate luar, tanpa `unsafe`). Data terpotong tidak membuat parser gagal
   total: struktur yang utuh dikembalikan, `terpotong` bernilai benar, dan
@@ -97,7 +100,8 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
   dengan blok data dan DTD tambahan, Colorimetry Data Block, tag lain dihitung
   saja), checksum per blok, tanpa `unsafe`. Nomor seri EDID (32 bit dan string
   `0xFF`) sengaja tidak disimpan. Blok ekstensi yang rusak dilewati dengan
-  catatan; blok dasar rusak menjadi galat, bukan panic.
+  catatan; blok dasar rusak menjadi galat, bukan panic. DTD tambahan CEA-861
+  yang menempati bita 110-127 (tepat sampai ujung blok) ikut dibaca.
 - Monitor: nama dari deskriptor `0xFC`, resolusi dari DTD pertama (blok dasar
   lalu blok ekstensi), diagonal dihitung dari ukuran tampak cm (bita 21-22),
   dan `gamut_claim` dari klaim Colorimetry CTA-861 atau koordinat kromatisitas
@@ -135,6 +139,8 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
   `charge_full_design`/`charge_full` (µAh) x tegangan (µV); laju dari
   `power_now` atau `current_now` x `voltage_now`; siklus dari `cycle_count`
   dengan aturan nol yang sama. Folder tanpa entri baterai menjadi daftar kosong.
+  Folder `power_supply` yang berkas `type`-nya tidak terbaca menjadi galat
+  bagian dengan alasan, bukan diam-diam dianggap tidak ada baterai.
 - Baterai tanpa perangkat (PC desktop): daftar kosong disusun menjadi bagian
   `battery` yang tetap berstatus terbaca, semua medan `tidak tersedia` dengan
   alasan `tidak ada baterai pada PC ini` — bukan bagian gagal. Bila ada lebih
@@ -364,7 +370,8 @@ let sensors = cadiag_sensors::baca()?;   // Linux: /sys; Windows: ACPI (PDH) + N
 - **Nama chip umum** (`nama_chip`): `coretemp`, `k10temp`/`k8temp`, `zenpower`,
   `cpu_thermal`/`soc_thermal`, `acpitz` (diberi label bahwa ia **bukan
   pengganti suhu CPU**), `thinkpad`, `nct67xx`/`nct668x`, `it87xx`, `f718xx`,
-  `amdgpu`/`radeon`, `nouveau`, `nvme`, `drivetemp`, `iwlwifi_1`. Label bacaan
+  `amdgpu`/`radeon`, `nouveau`, `nvme`, `drivetemp`, `iwlwifi_1` (`k8temp`
+  berlabel `k8temp`, tidak disamakan dengan `k10temp`). Label bacaan
   berbentuk `<chip>: <label sensor>`, misalnya
   `CPU Intel (coretemp): Package id 0`. Chip lain memakai nama yang dilaporkan
   kernel apa adanya (atau nama folder `hwmonN` bila berkas `name` tidak ada).
@@ -402,6 +409,9 @@ Tanpa driver, yang bisa dibaca hanya yang disediakan API resmi Windows:
   `nvmlDeviceGetTemperature` (`NVML_TEMPERATURE_GPU`), `nvmlDeviceGetName`,
   dan `nvmlShutdown`; label `GPU NVIDIA (NVML): <nama>`. Tanpa `nvml.dll`
   hasilnya `tidak tersedia` dengan alasan yang menyebut kedua lokasi itu.
+  `nvml.dll` dimuat lewat jalur eksplisit (bukan nama telanjang) agar tidak
+  mengikuti pencarian direktori aplikasi; bila nama GPU gagal dibaca, labelnya
+  `GPU NVIDIA #<indeks> (nama tidak terbaca)`, bukan nama karangan.
 - **GPU AMD (ADL) dan Intel (IGCL)** belum didukung; bacaannya tercatat
   `tidak tersedia` dengan alasan, bukan nol.
 - **Kipas, tegangan, dan throttling** tidak punya API resmi Windows tanpa
