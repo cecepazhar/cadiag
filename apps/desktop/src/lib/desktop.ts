@@ -1,6 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import type { DiagnosticResult, LayarMonitor } from '@cadiag/ui';
+import type {
+  DiagnosticResult,
+  HasilAudioJs,
+  KetersediaanAudio,
+  LayarMonitor,
+  PermintaanAudio,
+  TeksDua,
+} from '@cadiag/ui';
 
 /** Benar bila halaman berjalan di dalam WebView Tauri. */
 export function isTauri(): boolean {
@@ -10,6 +17,43 @@ export function isTauri(): boolean {
 /** Ambil snapshot nyata dari perintah Rust `snapshot`. */
 export async function fetchSnapshot(): Promise<DiagnosticResult> {
   return invoke<DiagnosticResult>('snapshot');
+}
+
+function bungkusGalat(error: unknown): unknown {
+  if (typeof error === 'object' && error !== null) {
+    const calon = error as Partial<TeksDua>;
+    if (typeof calon.id === 'string' && typeof calon.en === 'string') {
+      const galat = new Error(calon.en) as Error & { teks: TeksDua };
+      galat.name = 'AudioCommandError';
+      galat.teks = { id: calon.id, en: calon.en };
+      return galat;
+    }
+  }
+  return error;
+}
+
+/** Periksa ketersediaan perangkat audio tanpa membuka aliran. */
+export async function audioKetersediaan(): Promise<KetersediaanAudio> {
+  if (!isTauri()) {
+    const galat = new Error('hanya tersedia di aplikasi desktop');
+    galat.name = 'NotSupportedError';
+    throw galat;
+  }
+  return invoke<KetersediaanAudio>('audio_ketersediaan');
+}
+
+/** Jalankan satu tes audio di perintah Rust `audio_jalankan`. */
+export async function audioJalankan(permintaan: PermintaanAudio): Promise<HasilAudioJs> {
+  if (!isTauri()) {
+    const galat = new Error('hanya tersedia di aplikasi desktop');
+    galat.name = 'NotSupportedError';
+    throw galat;
+  }
+  try {
+    return await invoke<HasilAudioJs>('audio_jalankan', { permintaan });
+  } catch (error) {
+    throw bungkusGalat(error);
+  }
 }
 
 export async function minimizeWindow(): Promise<void> {
