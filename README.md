@@ -968,7 +968,22 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 node scripts/cek-lisensi.mjs
 node --test scripts/cek-lisensi.test.mjs
+node scripts/cek-bahasa.mjs
+node scripts/cek-aksesibilitas.mjs
+node --test scripts/cek-bahasa.test.mjs scripts/cek-aksesibilitas.test.mjs
 ```
+
+- `scripts/cek-bahasa.mjs` memeriksa kamus `packages/ui/src/lib/i18n.ts` dan
+  semua komponen/TS UI: setiap kunci punya teks `id` dan `en`, teks `en` tidak
+  sekadar salinan `id`, setiap kunci yang dipakai ada di kamus, dan tidak ada
+  teks UI keras atau `locale === 'id' ? ... : ...` di komponen (FR-53, B6,
+  AGENTS 18).
+- `scripts/cek-aksesibilitas.mjs` memeriksa komponen `packages/ui/src` dan
+  `apps/desktop/src`: label tombol/kontrol formulir, `aria-label`/`role`,
+  fokus dan urutan tab, gaya `:focus-visible`, `{@html}` dilarang, warna
+  status yang selalu disertai teks, serta menghitung rasio kontras nyata token
+  tema terang dan gelap (WCAG AA 4.5:1 teks normal, 3:1 teks besar) dari
+  `apps/desktop/src/app.css` (FR-53, B7).
 
 Lint `unwrap_used`, `expect_used`, dan `indexing_slicing` ditolak lewat
 `[workspace.lints.clippy]`. CI menjalankan pemeriksaan yang sama di Windows dan
