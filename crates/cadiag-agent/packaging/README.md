@@ -54,3 +54,17 @@ The unit file and shell scripts are checked statically by the CORE test
 parsed with the PowerShell AST parser without executing them (`bash -n` for
 Linux scripts). Full install/uninstall on real Windows Service Manager and
 systemd is a target-machine owner step.
+
+## Linux packages (CI)
+
+The Linux packages built by `.github/workflows/paket-linux.yml` ship the same
+Linux files without enabling or starting the service automatically:
+
+| Path in package | Content |
+|---|---|
+| `/usr/bin/cadiag` | CLI and agent binary (`cadiag agent run` is the service command) |
+| `/usr/lib/systemd/system/cadiag-agent.service` | systemd unit |
+| `/usr/share/cadiag/packaging/` | Copy of the unit plus `install-service.sh` and `uninstall-service.sh` so the owner can run the installer standalone |
+
+The `tar.gz` archive keeps the `packaging/linux/` layout from this folder.
+Validation of package contents runs in CI with `dpkg-deb`, `rpm`, and `tar`.

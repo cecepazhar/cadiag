@@ -972,6 +972,37 @@ Lint `unwrap_used`, `expect_used`, dan `indexing_slicing` ditolak lewat
 `[workspace.lints.clippy]`. CI menjalankan pemeriksaan yang sama di Windows dan
 Linux pada setiap push ke `main`.
 
+## Paket Linux (CD-052)
+
+Workflow `.github/workflows/paket-linux.yml` (push ke `main` atau `workflow_dispatch`)
+membangun paket Linux di runner `ubuntu-22.04` dan memeriksa isinya:
+
+| Paket | Isi | Dibuat oleh |
+|---|---|---|
+| `cadiag_<versi>-1_amd64.deb` | CLI dan agen `/usr/bin/cadiag`, unit systemd `/usr/lib/systemd/system/cadiag-agent.service` (salinan di `/usr/share/cadiag/packaging/` agar `install-service.sh` jalan mandiri), skrip CD-039, README paket, lisensi | `cargo-deb` (`[package.metadata.deb]` di `crates/cadiag-cli/Cargo.toml`) |
+| `cadiag-<versi>-1.x86_64.rpm` | Isi sama dengan DEB, lisensi di `/usr/share/licenses/cadiag/LICENSE` | `cargo-generate-rpm` (`[package.metadata.generate-rpm]`) |
+| `cadiag-desktop_<versi>_amd64.deb`, `cadiag-desktop-<versi>-1.x86_64.rpm` | Aplikasi desktop Tauri `/usr/bin/cadiag-desktop`, berkas `.desktop`, ikon | `tauri build --bundles deb,rpm` dengan `apps/desktop/src-tauri/tauri.linux.conf.json` |
+| `cadiag-<versi>-linux-x86_64.tar.gz` | `cadiag`, `packaging/linux/cadiag-agent.service`, `install-service.sh`, `uninstall-service.sh`, `packaging/README.md`, `LICENSE` | `scripts/buat-tar-linux.sh` |
+
+- **Pustaka dinamis.** Audio (`cpal`) dan desktop memakai pustaka sistem, tidak
+  dikemas ulang: DEB CLI bergantung `libc6`, `libgcc-s1`, `libasound2 |
+  libasound2t64`; RPM CLI bergantung `alsa-lib` (plus soname otomatis); DEB
+  desktop `libwebkit2gtk-4.1-0`, `libgtk-3-0`, `librsvg2-2`, `libasound2`; RPM
+  desktop `webkit2gtk4.1`, `gtk3`, `librsvg2`, `alsa-lib`.
+- **Service tidak dipasang otomatis.** Paket hanya menaruh unit dan skrip;
+  pemilik menjalankan `sudo /usr/share/cadiag/packaging/install-service.sh`
+  (atau dari folder `packaging/linux` di tar.gz).
+- **Pemeriksaan.** `scripts/cek-paket-linux.sh dist-paket` menjalankan
+  `dpkg-deb -c/-f`, `rpm -qlp/-qp --requires/-qip`, `tar -tzf`, memeriksa
+  isi/dependensi wajib, lalu menulis `isi-*.txt`, `kontrol-*.txt`,
+  `requires-*.txt`, `info-*.txt`, `SHA256SUMS`, dan `UKURAN.txt`.
+- **Tanda tangan.** Paket belum ditandatangani (tanpa kunci rilis).
+- **Alat CI.** `cargo-deb` 3.8.0 dan `cargo-generate-rpm` 0.21.1 dipasang hanya
+  di runner CI, bukan alat global PC pengembang. Audio memakai `libasound2-dev`
+  saat build; Tauri memakai `libwebkit2gtk-4.1-dev` dan kawan-kawan.
+- **Belum diuji di PC pengembang (Windows).** Paket dibuat CI Linux; isi dan
+  pemasangan nyata diuji di CI dan gerbang pemilik (Fedora/Ubuntu).
+
 ## Paket UI dan kerangka desktop (CD-025)
 
 Tahap 3 menambah `packages/ui` dan `apps/desktop` (FR-50, 02-Arsitektur bagian 2):
