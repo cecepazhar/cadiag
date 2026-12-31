@@ -154,10 +154,25 @@ test('inspeksi terpandu tersambung ke rute desktop, penyimpanan, dan perintah st
   assert.match(client, /invoke<HasilStresJs>\('stres_cpu'\)/);
   const libRs = read(join(desktop, 'src-tauri/src/lib.rs'));
   assert.match(libRs, /generate_handler!\[[\s\S]*stres::stres_cpu[\s\S]*\]/);
+  assert.match(libRs, /generate_handler!\[[\s\S]*stres::stres_batal[\s\S]*\]/);
+  assert.match(libRs, /\.manage\(stres::StresAktif::baru\(\)\)/);
   const stres = read(join(desktop, 'src-tauri/src/stres.rs'));
   assert.match(stres, /pub const DURASI_DETIK: u64 = 10;/);
   assert.match(stres, /jalankan_stres\(SumberSistem::baru\(\)/);
-  assert.match(stres, /spawn_blocking\(jalankan_singkat\)/);
+  assert.match(stres, /spawn_blocking\(/);
+  assert.match(stres, /pub async fn stres_cpu\(state: tauri::State<'_, StresAktif>\)/);
+  assert.match(stres, /pub fn stres_batal\(state: tauri::State<'_, StresAktif>\)/);
+
+  // Tombol batal selalu ada selama stres CPU berjalan (02 bagian 5).
+  const guided = read(join(root, 'packages/ui/src/lib/GuidedInspection.svelte'));
+  assert.match(guided, /runCancel\?: \(\) => Promise<unknown>/);
+  assert.match(guided, /data-testid="stres-batal"/);
+  assert.match(guided, /inspectionStressCancel/);
+  assert.match(route, /runCancel=\{desktop \? stresBatal : undefined\}/);
+  assert.match(client, /export async function stresBatal\(\): Promise<boolean>/);
+  assert.match(client, /invoke<boolean>\('stres_batal'\)/);
+  const i18n = read(join(root, 'packages/ui/src/lib/i18n.ts'));
+  assert.match(i18n, /inspectionStressCancel: \{ id: 'Batalkan tes stres', en: 'Cancel stress test' \}/);
 
   const inspection = read(join(root, 'packages/ui/src/lib/inspection.ts'));
   assert.match(inspection, /export const DAFTAR_LANGKAH/);

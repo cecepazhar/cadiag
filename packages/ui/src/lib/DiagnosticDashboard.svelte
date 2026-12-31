@@ -88,7 +88,7 @@
             <dd class="font-mono text-[var(--ca-text-primary)]">{result.snapshot.tool_version}</dd>
             <dt class="text-[var(--ca-text-secondary)]">{t(locale, 'machineId')}</dt>
             <dd class="break-all font-mono text-[var(--ca-text-primary)]">{result.snapshot.machine_id}</dd>
-            <dt class="text-[var(--ca-text-secondary)]">Status</dt>
+            <dt class="text-[var(--ca-text-secondary)]">{t(locale, 'snapshotStatus')}</dt>
             <dd class="text-[var(--ca-text-primary)]">
               {result.snapshot.elevated ? t(locale, 'elevatedYes') : t(locale, 'elevatedNo')}
             </dd>

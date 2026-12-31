@@ -5,10 +5,11 @@
 //! bacaan suhu paling lama 60 detik). Hanya beban CPU aritmetika Rust: tidak
 //! ada penulisan disk, MSR, register, atau firmware, dan tidak ada `unsafe`.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cadiag_model::Value;
-use cadiag_tests::{HasilStres, OpsiStres, SumberSistem, jalankan_stres};
+use cadiag_tests::{HasilStres, OpsiStres, Pembatalan, SumberSistem, jalankan_stres};
 use serde::Serialize;
 
 /// Durasi stres singkat untuk alur inspeksi terpandu, dalam detik.
@@ -56,17 +57,86 @@ pub fn opsi_stres_singkat() -> OpsiStres {
     OpsiStres::baru().dengan_durasi(Duration::from_secs(DURASI_DETIK))
 }
 
-/// Jalankan stres singkat pada thread pemanggil.
-pub fn jalankan_singkat() -> HasilStresJs {
-    susun_hasil(jalankan_stres(SumberSistem::baru(), opsi_stres_singkat()))
+/// Jalankan stres singkat dengan tanda batal milik UI (tombol batal).
+pub fn jalankan_dengan_batal(pembatalan: Pembatalan) -> HasilStresJs {
+    let opsi = opsi_stres_singkat().dengan_pembatalan(pembatalan);
+    susun_hasil(jalankan_stres(SumberSistem::baru(), opsi))
+}
+
+/// Penerima tombol batal untuk perintah `stres_cpu` yang sedang berjalan.
+///
+/// Frontend memanggil `stres_batal` untuk menghentikan tes 10 detik sebelum
+/// selesai; batas keselamatan suhu tetap ditegakkan mesin `cadiag-tests`.
+#[derive(Debug, Clone, Default)]
+pub struct StresAktif {
+    batal: Arc<Mutex<Option<Pembatalan>>>,
+}
+
+impl StresAktif {
+    /// Keadaan kosong tanpa tes yang sedang berjalan.
+    pub fn baru() -> Self {
+        Self::default()
+    }
+
+    /// Daftarkan tanda batal milik tes yang akan berjalan.
+    fn pasang(&self, pembatalan: Pembatalan) -> Result<(), String> {
+        let mut penjaga = self
+            .batal
+            .lock()
+            .map_err(|_| "status tes stres tidak dapat dikunci".to_string())?;
+        if penjaga.is_some() {
+            return Err("tes stres CPU lain masih berjalan".to_string());
+        }
+        *penjaga = Some(pembatalan);
+        Ok(())
+    }
+
+    /// Lepaskan tanda batal setelah tes selesai.
+    fn lepas(&self) {
+        if let Ok(mut penjaga) = self.batal.lock() {
+            *penjaga = None;
+        }
+    }
+
+    /// Minta tes yang sedang berjalan berhenti; `false` bila tidak ada tes.
+    pub fn batalkan(&self) -> bool {
+        match self.batal.lock() {
+            Ok(penjaga) => match penjaga.as_ref() {
+                Some(pembatalan) => {
+                    pembatalan.batalkan();
+                    true
+                }
+                None => false,
+            },
+            Err(_) => false,
+        }
+    }
 }
 
 /// Perintah Tauri: stres CPU singkat 10 detik dengan batas keselamatan mesin.
 #[tauri::command]
-pub async fn stres_cpu() -> Result<HasilStresJs, String> {
-    tauri::async_runtime::spawn_blocking(jalankan_singkat)
-        .await
-        .map_err(|e| format!("tugas stres CPU gagal: {e}"))
+pub async fn stres_cpu(state: tauri::State<'_, StresAktif>) -> Result<HasilStresJs, String> {
+    let aktif = state.inner().clone();
+    match tauri::async_runtime::spawn_blocking(move || {
+        let pembatalan = Pembatalan::baru();
+        aktif.pasang(pembatalan.clone())?;
+        let hasil = jalankan_dengan_batal(pembatalan);
+        aktif.lepas();
+        Ok(hasil)
+    })
+    .await
+    {
+        Ok(hasil) => hasil,
+        Err(e) => Err(format!("tugas stres CPU gagal: {e}")),
+    }
+}
+
+/// Perintah Tauri: batalkan stres CPU singkat yang sedang berjalan.
+///
+/// Benar bila ada tes yang berjalan dan permintaan batal terkirim.
+#[tauri::command]
+pub fn stres_batal(state: tauri::State<'_, StresAktif>) -> bool {
+    state.inner().batalkan()
 }
 
 #[cfg(test)]
@@ -82,6 +152,32 @@ mod tests {
         assert!(opsi.durasi > Duration::ZERO);
         assert!(opsi.durasi <= batas_free);
         assert_eq!(opsi.durasi, Duration::from_secs(DURASI_DETIK));
+    }
+
+    #[test]
+    fn tombol_batal_menghentikan_tes_yang_sedang_berjalan() {
+        let aktif = StresAktif::baru();
+        assert!(!aktif.batalkan());
+        let pembatalan = Pembatalan::baru();
+        assert!(aktif.pasang(pembatalan.clone()).is_ok());
+        assert!(
+            aktif.pasang(Pembatalan::baru()).is_err(),
+            "dua tes bersamaan harus ditolak"
+        );
+        assert!(aktif.batalkan());
+        assert!(pembatalan.dibatalkan());
+        aktif.lepas();
+        assert!(!aktif.batalkan());
+    }
+
+    #[test]
+    fn stres_dengan_tanda_batal_awal_berhenti_cepat() {
+        let pembatalan = Pembatalan::baru();
+        pembatalan.batalkan();
+        let mulai = std::time::Instant::now();
+        let hasil = jalankan_dengan_batal(pembatalan);
+        assert_eq!(hasil.sebab_berhenti, "dibatalkan");
+        assert!(mulai.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

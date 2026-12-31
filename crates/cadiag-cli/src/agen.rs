@@ -16,13 +16,16 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cadiag_agent::{
-    Antrean, GalatAgen, INTERVAL_BAWAAN_DETIK, IdentitasAgen, JedaSambung, KlienAgen,
-    KonfigurasiAgen, SimpananAgen, acak_u8, folder_data_baku, id_pesan_baru,
+    Antrean, AuditAgen, GalatAgen, INTERVAL_BAWAAN_DETIK, IdentitasAgen, JedaSambung, KlienAgen,
+    KonfigurasiAgen, KonteksKeamanan, Pemberitahuan, PemberitahuanLokal, PerintahSiap,
+    SimpananAgen, acak_u8, folder_data_baku, id_pesan_baru, perintah_dan_id_dari_bingkai_server,
+    proses_perintah as proses_perintah_agen,
 };
 use cadiag_engine::{Engine, Sampul};
 use cadiag_model::{MachineId, Snapshot};
 use cadiag_proto::{IdPesan, IsiPesan, Konfirmasi, Perintah, Pesan, StatusKonfirmasi, TokenServer};
 use cadiag_rules::{Bahasa, Teks};
+use cadiag_tests::{SumberSistem, SumberStres, status_memori};
 use clap::ArgMatches;
 
 use crate::identitas;
@@ -460,6 +463,59 @@ struct KonteksPerintah<'a> {
     catat: bool,
 }
 
+/// Pemberitahuan lokal mode konsol: ditulis ke stderr pengguna sebelum
+/// perintah tertutup dijalankan (03 bagian 3, CD-043).
+struct PemberitahuanKonsol<'a> {
+    log: &'a mut dyn Write,
+    bahasa: Bahasa,
+}
+
+impl PemberitahuanLokal for PemberitahuanKonsol<'_> {
+    fn tampilkan(&mut self, pemberitahuan: &Pemberitahuan) -> Result<(), GalatAgen> {
+        let teks = match self.bahasa {
+            Bahasa::Indonesia => pemberitahuan.teks_id(),
+            Bahasa::Inggris => pemberitahuan.teks_en(),
+        };
+        writeln!(self.log, "{teks}")
+            .map_err(|e| GalatAgen::Data(format!("pemberitahuan lokal gagal ditampilkan: {e}")))
+    }
+}
+
+/// Susun konteks keselamatan dari bacaan nyata; nilai yang tidak dibaca
+/// dibiarkan `None` (bukan dikarang). Suhu hanya dibaca bila perintahnya
+/// benar-benar tes stres agar perintah lain tidak tertunda.
+fn konteks_keamanan(perlu_suhu: bool) -> KonteksKeamanan {
+    let ram = status_memori().map(|s| s.tersedia_bytes).unwrap_or(0);
+    let suhu = if perlu_suhu {
+        let mut sumber = SumberSistem::baru();
+        let sampel = sumber.sampel();
+        sampel.suhu_c.value().copied()
+    } else {
+        None
+    };
+    KonteksKeamanan::baru(ram, suhu, None, None, false)
+}
+
+fn perlu_baca_suhu(bingkai: &[u8]) -> bool {
+    matches!(
+        perintah_dan_id_dari_bingkai_server(true, bingkai),
+        Ok((_, Perintah::CpuTestShort))
+    )
+}
+
+/// Terima perintah lewat pemeriksaan agen: daftar tertutup, batas
+/// keselamatan, pemberitahuan lokal konsol, dan audit (CD-043).
+fn terima_perintah(
+    bingkai: &[u8],
+    konteks: &KonteksKeamanan,
+    bahasa: Bahasa,
+    log: &mut dyn Write,
+    audit: &mut AuditAgen,
+) -> Result<PerintahSiap, GalatAgen> {
+    let mut notifikasi = PemberitahuanKonsol { log, bahasa };
+    proses_perintah_agen(true, bingkai, konteks, &mut notifikasi, audit)
+}
+
 fn proses_perintah(
     id: IdPesan,
     perintah: Perintah,
@@ -523,15 +579,36 @@ fn proses_perintah(
     Ok(())
 }
 
+/// Status konfirmasi untuk perintah yang ditolak sebelum dijalankan: pelanggaran
+/// batas keselamatan dikonfirmasi `rejected`, penolakan lain `failed`.
+fn status_penolakan(galat: &GalatAgen) -> StatusKonfirmasi {
+    match galat {
+        GalatAgen::Keamanan(_) => StatusKonfirmasi::Ditolak,
+        _ => StatusKonfirmasi::Gagal,
+    }
+}
+
+/// Keluaran dan penampung audit untuk satu siklus `agent run`.
+///
+/// Dikumpulkan dalam satu struct agar tanda tangan `siklus` tetap ringkas dan
+/// `AuditAgen` yang sama dipakai lintas siklus selama proses berjalan.
+struct KeluaranSiklus<'a> {
+    bahasa: Bahasa,
+    log: &'a mut dyn Write,
+    err: &'a mut dyn Write,
+    catat: bool,
+    audit: &'a mut AuditAgen,
+}
+
 fn siklus(
     klien: &mut KlienAgen,
     konfigurasi: &mut KonfigurasiAgen,
     simpanan: &SimpananAgen,
     antrean: &mut Antrean,
-    bahasa: Bahasa,
-    log: &mut dyn Write,
-    catat: bool,
+    keluaran: &mut KeluaranSiklus<'_>,
 ) -> Result<HasilSiklus, GalatAgen> {
+    let bahasa = keluaran.bahasa;
+    let catat = keluaran.catat;
     let nonce = klien.minta_tantangan()?;
     klien.autentikasi(&nonce)?;
     let sekarang = detik_sekarang();
@@ -542,17 +619,52 @@ fn siklus(
         if jumlah_perintah >= BATAS_PERINTAH_PER_SIKLUS {
             break;
         }
-        match klien.ambil_perintah_penuh()? {
-            Some((id, perintah)) => {
-                let mut ctx = KonteksPerintah {
-                    konfigurasi,
-                    simpanan,
-                    antrean,
+        match klien.ambil_bingkai_perintah()? {
+            Some(bingkai) => {
+                let konteks = konteks_keamanan(perlu_baca_suhu(&bingkai));
+                let diterima = terima_perintah(
+                    &bingkai,
+                    &konteks,
                     bahasa,
-                    log,
-                    catat,
-                };
-                proses_perintah(id, perintah, &mut ctx)?;
+                    &mut *keluaran.err,
+                    &mut *keluaran.audit,
+                );
+                match diterima {
+                    Ok(siap) => {
+                        let mut ctx = KonteksPerintah {
+                            konfigurasi,
+                            simpanan,
+                            antrean,
+                            bahasa,
+                            log: &mut *keluaran.log,
+                            catat,
+                        };
+                        proses_perintah(siap.id, siap.perintah, &mut ctx)?;
+                    }
+                    Err(galat) => {
+                        let Ok((id, perintah)) =
+                            perintah_dan_id_dari_bingkai_server(true, &bingkai)
+                        else {
+                            return Err(galat);
+                        };
+                        let status = status_penolakan(&galat);
+                        let sekarang = detik_sekarang();
+                        tambah_ack(id, status, antrean, sekarang)?;
+                        if catat {
+                            let pesan = match bahasa {
+                                Bahasa::Indonesia => galat.pesan_id(),
+                                Bahasa::Inggris => galat.pesan_en(),
+                            };
+                            let _ = writeln!(
+                                keluaran.log,
+                                "{}: {} ({})",
+                                l(bahasa, "perintah ditolak", "command rejected"),
+                                perintah.nama(),
+                                pesan
+                            );
+                        }
+                    }
+                }
                 jumlah_perintah = jumlah_perintah.saturating_add(1);
                 terkirim = terkirim.saturating_add(kirim_antrean(klien, antrean, sekarang)?);
             }
@@ -634,6 +746,7 @@ pub fn jalankan_run(
     };
 
     let mut jeda = JedaSambung::baru();
+    let mut audit = AuditAgen::baru();
     let mut siklus_ke: u64 = 0;
     loop {
         siklus_ke = siklus_ke.saturating_add(1);
@@ -673,15 +786,22 @@ pub fn jalankan_run(
                 err,
             );
         }
-        let hasil = siklus(
-            &mut klien,
-            &mut konfigurasi,
-            &simpanan,
-            &mut antrean,
-            bahasa,
-            out,
-            !json,
-        );
+        let hasil = {
+            let mut keluaran = KeluaranSiklus {
+                bahasa,
+                log: &mut *out,
+                err: &mut *err,
+                catat: !json,
+                audit: &mut audit,
+            };
+            siklus(
+                &mut klien,
+                &mut konfigurasi,
+                &simpanan,
+                &mut antrean,
+                &mut keluaran,
+            )
+        };
         let simpan_hasil = simpanan.simpan_antrean(&antrean);
         match hasil {
             Ok(ringkasan) => {
@@ -761,5 +881,75 @@ pub fn jalankan_run(
             let tidur = Duration::from_secs(u64::from(konfigurasi.interval_detik.max(1)));
             std::thread::sleep(tidur);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadiag_agent::{GIB, GalatKeamanan, HasilAudit};
+
+    type Galat = Box<dyn std::error::Error>;
+
+    fn bingkai(perintah: Perintah) -> Result<Vec<u8>, Galat> {
+        let pesan = Pesan::new(IdPesan::new("cmd-uji")?, IsiPesan::Perintah(perintah));
+        Ok(pesan.ke_bingkai()?)
+    }
+
+    #[test]
+    fn konsol_memakai_pemberitahuan_dan_audit_agen() -> Result<(), Galat> {
+        let bingkai = bingkai(Perintah::RescanAll)?;
+        let konteks = KonteksKeamanan::baru(8 * GIB, Some(50.0), None, None, false);
+        let mut log: Vec<u8> = Vec::new();
+        let mut audit = AuditAgen::baru();
+        let siap = terima_perintah(&bingkai, &konteks, Bahasa::Indonesia, &mut log, &mut audit)?;
+        assert_eq!(siap.perintah, Perintah::RescanAll);
+        let teks = String::from_utf8(log)?;
+        assert!(
+            teks.contains("CADiag: perintah dari server"),
+            "pemberitahuan konsol tidak tampil: {teks}"
+        );
+        assert_eq!(audit.jumlah_hasil(HasilAudit::Diterima), 1);
+        assert_eq!(audit.jumlah_hasil(HasilAudit::Ditolak), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn konsol_menolak_tes_di_luar_batas_keselamatan_dan_mencatat_audit() -> Result<(), Galat> {
+        let bingkai = bingkai(Perintah::CpuTestShort)?;
+        let konteks = KonteksKeamanan::baru(8 * GIB, Some(96.0), None, None, false);
+        let mut log: Vec<u8> = Vec::new();
+        let mut audit = AuditAgen::baru();
+        let hasil = terima_perintah(&bingkai, &konteks, Bahasa::Indonesia, &mut log, &mut audit);
+        assert!(matches!(
+            hasil,
+            Err(GalatAgen::Keamanan(GalatKeamanan::SuhuTerlaluTinggi { .. }))
+        ));
+        assert!(
+            log.is_empty(),
+            "tes yang ditolak tidak boleh diberi pemberitahuan jalan"
+        );
+        assert_eq!(audit.jumlah_hasil(HasilAudit::Ditolak), 1);
+        assert_eq!(audit.jumlah_hasil(HasilAudit::Diterima), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn penolakan_batas_keselamatan_dikonfirmasi_ditolak() -> Result<(), Galat> {
+        let bingkai = bingkai(Perintah::CpuTestShort)?;
+        let konteks = KonteksKeamanan::baru(8 * GIB, Some(96.0), None, None, false);
+        let mut log: Vec<u8> = Vec::new();
+        let mut audit = AuditAgen::baru();
+        let galat =
+            match terima_perintah(&bingkai, &konteks, Bahasa::Indonesia, &mut log, &mut audit) {
+                Err(galat) => galat,
+                Ok(_) => return Err("tes di atas batas suhu harus ditolak".into()),
+            };
+        assert_eq!(status_penolakan(&galat), StatusKonfirmasi::Ditolak);
+        assert_eq!(
+            status_penolakan(&GalatAgen::Data("contoh".to_string())),
+            StatusKonfirmasi::Gagal
+        );
+        Ok(())
     }
 }

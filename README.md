@@ -108,7 +108,11 @@ sambung acak saat server putus). `--once` menjalankan satu siklus untuk uji atau
 otomasi. Perintah `RescanAll`/`SmartRefresh` memicu snapshot baru dan konfirmasi
 `ok`; `SetInterval` memperbarui interval tersimpan; `CpuTestShort`/`RamTestQuick`
 belum dijalankan agen konsol tahap ini sehingga dikonfirmasi `failed` secara
-jujur.
+jujur. Sebelum dijalankan, perintah diterima lewat `proses_perintah` agen:
+pemeriksaan batas keselamatan (`keamanan.rs`), pemberitahuan lokal dua bahasa di
+konsol sebelum perintah berjalan (`pemberitahuan.rs`), dan catatan audit lokal
+di memori (`audit.rs`); perintah yang ditolak batas keselamatan dikonfirmasi
+`rejected`.
 
 ### Paket service agen (`crates/cadiag-agent/packaging/`)
 
@@ -1122,7 +1126,7 @@ dilanjutkan setelah aplikasi ditutup lalu dibuka lagi.
 | `packages/ui/src/lib/inspection.ts` | Logika murni: urutan 7 langkah (`ringkasan`, `layar`, `audio`, `keyboard`, `touchpad`, `kamera`, `stres`), transisi status, alasan lewati, serialisasi simpanan, ringkasan akhir, klasifikasi hasil stres |
 | `packages/ui/src/lib/GuidedInspection.svelte` | Komponen Svelte 5 + CAUI: satu langkah aktif, daftar langkah dengan status bertext, tombol Lewati + pilihan alasan, langkah otomatis mulai sendiri, ringkasan akhir lulus/gagal/dilewati |
 | `apps/desktop/src/routes/inspeksi/+page.svelte` | Rute `/inspeksi`; menyimpan keadaan ke `localStorage` (`cadiag-inspeksi-v1`) hanya status/alasan/ringkasan penilaian |
-| `apps/desktop/src-tauri/src/stres.rs` | Perintah `stres_cpu`: stres CPU 10 detik memakai mesin CD-019 (`SumberSistem`, batas aman 95 °C/5 °C di bawah batas CPU tetap) |
+| `apps/desktop/src-tauri/src/stres.rs` | Perintah `stres_cpu` (stres CPU 10 detik memakai mesin CD-019 `SumberSistem`, batas aman 95 °C/5 °C di bawah batas CPU tetap) dan `stres_batal` (menghentikan tes yang sedang berjalan lewat tanda batal `Pembatalan`) |
 | `apps/desktop/src/routes/+page.svelte` | Tombol navigasi "Inspeksi terpandu" di dasbor |
 
 - **Langkah.** `ringkasan` (otomatis: snapshot + penilaian), `layar` (tautan ke
@@ -1145,9 +1149,12 @@ dilanjutkan setelah aplikasi ditutup lalu dibuka lagi.
   "dilewati tidak dihitung sehat". Langkah gagal membuat putusan `gagal`.
 - **Stres singkat.** `stres_cpu` memakai `cadiag_tests::jalankan_stres` durasi
   tetap 10 detik (tidak bisa diubah frontend) dan mengembalikan sebab berhenti,
-  suhu/frekuensi/throttling sebagai nilai model atau alasan. Klasifikasi: lulus
-  bila `waktu_habis` tanpa throttling; gagal bila throttling, batas suhu, sensor
-  suhu hilang, atau dibatalkan.
+  suhu/frekuensi/throttling sebagai nilai model atau alasan. Selama tes
+  berjalan, tombol "Batalkan tes stres" (`stres_batal`) selalu ada di UI dan
+  menghentikan tes lewat `Pembatalan` (berhenti di bawah 1 detik); hanya satu
+  tes boleh berjalan sekaligus. Klasifikasi: lulus bila `waktu_habis` tanpa
+  throttling; gagal bila throttling, batas suhu, sensor suhu hilang, atau
+  dibatalkan.
 - **Verifikasi.** `packages/ui/tests/inspection.test.mjs` (urutan, lewati
   beralasan, lulus/gagal, bersambung, simpanan rusak, klasifikasi stres, uji
   statis komponen), `apps/desktop/tests/desktop.test.mjs`, uji Rust `stres.rs`

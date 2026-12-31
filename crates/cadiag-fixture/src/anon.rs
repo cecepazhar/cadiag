@@ -609,24 +609,24 @@ mod tests {
 
     #[test]
     fn ip_sama_panjang_dan_jumlah_digit() {
-        let baru = teks_sintetis(Jenis::Ip, "192.168.100.24");
-        assert_eq!(baru.len(), "192.168.100.24".len());
-        for (lama, umum) in "192.168.100.24".split('.').zip(baru.split('.')) {
+        let baru = teks_sintetis(Jenis::Ip, "192.0.2.24");
+        assert_eq!(baru.len(), "192.0.2.24".len());
+        for (lama, umum) in "192.0.2.24".split('.').zip(baru.split('.')) {
             assert_eq!(lama.len(), umum.len());
             assert!(umum.chars().all(|c| c.is_ascii_digit()));
         }
-        assert_ne!(baru, "192.168.100.24");
+        assert_ne!(baru, "192.0.2.24");
     }
 
     #[test]
     fn mac_sintetis_lokal_dan_sama_panjang() {
-        let asli = [0x54u8, 0xe1, 0xad, 0x39, 0x10, 0x7b];
+        let asli = [0x00u8, 0x00, 0x5e, 0x00, 0x53, 0x01];
         let baru = bita_sintetis(Jenis::Mac, &asli);
         assert_eq!(baru.len(), 6);
         assert_eq!(baru.first().copied(), Some(MAC_TANDA));
         assert_ne!(baru, asli);
-        let teks = teks_sintetis(Jenis::Mac, "54:E1:AD:39:10:7B");
-        assert_eq!(teks.len(), "54:E1:AD:39:10:7B".len());
+        let teks = teks_sintetis(Jenis::Mac, "00:00:5E:00:53:01");
+        assert_eq!(teks.len(), "00:00:5E:00:53:01".len());
         assert!(teks.to_uppercase().starts_with("02"));
     }
 
@@ -644,14 +644,14 @@ mod tests {
     #[test]
     fn pola_mencakup_banyak_bentuk() {
         let mut set = PengenalSet::new();
-        set.tambah(Jenis::Mac, "54:E1:AD:39:10:7B");
+        set.tambah(Jenis::Mac, "00:00:5E:00:53:01");
         set.tambah(Jenis::Uuid, "10213243-5465-7687-98a9-bacbdcedfe0f");
         let pola = set.pola();
         let bita: Vec<Vec<u8>> = pola.iter().map(|p| p.bita.clone()).collect();
-        assert!(bita.contains(&b"54:E1:AD:39:10:7B".to_vec()));
-        assert!(bita.contains(&b"54-E1-AD-39-10-7B".to_vec()));
-        assert!(bita.contains(&b"54e1ad39107b".to_vec()));
-        assert!(bita.contains(&vec![0x54u8, 0xe1, 0xad, 0x39, 0x10, 0x7b]));
+        assert!(bita.contains(&b"00:00:5E:00:53:01".to_vec()));
+        assert!(bita.contains(&b"00-00-5E-00-53-01".to_vec()));
+        assert!(bita.contains(&b"00005e005301".to_vec()));
+        assert!(bita.contains(&vec![0x00u8, 0x00, 0x5e, 0x00, 0x53, 0x01]));
         assert!(bita.contains(&b"102132435465768798a9bacbdcedfe0f".to_vec()));
         assert!(bita.contains(&vec![
             0x43u8, 0x32, 0x21, 0x10, 0x65, 0x54, 0x87, 0x76, 0x98, 0xa9, 0xba, 0xcb, 0xdc, 0xed,
@@ -662,14 +662,14 @@ mod tests {
     #[test]
     fn ganti_semua_menghapus_semua_bentuk() {
         let mut set = PengenalSet::new();
-        set.tambah(Jenis::Mac, "54:E1:AD:39:10:7B");
-        let mut buf = b"mac=54:E1:AD:39:10:7B dan 54-E1-AD-39-10-7B serta 54e1ad39107b".to_vec();
+        set.tambah(Jenis::Mac, "00:00:5E:00:53:01");
+        let mut buf = b"mac=00:00:5E:00:53:01 dan 00-00-5E-00-53-01 serta 00005e005301".to_vec();
         let n = ganti_semua(&mut buf, &set.pola());
         assert_eq!(n, 3);
         assert_eq!(set.residu(&[buf.as_slice()]), 0);
         assert_eq!(
             buf.len(),
-            b"mac=54:E1:AD:39:10:7B dan 54-E1-AD-39-10-7B serta 54e1ad39107b".len()
+            b"mac=00:00:5E:00:53:01 dan 00-00-5E-00-53-01 serta 00005e005301".len()
         );
     }
 }

@@ -2,3 +2,5 @@
 * text=auto
 # Berkas acuan snapshot dibandingkan persis dengan keluaran JSON (LF) di uji.
 crates/cadiag-model/tests/fixtures/*.json text eol=lf
+# Ikatan tipe hasil ts-rs ditulis LF; --check membandingkan isi persis.
+packages/ui/src/lib/bindings/*.ts text eol=lf

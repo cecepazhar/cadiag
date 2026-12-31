@@ -10,6 +10,7 @@
     fetchSnapshot,
     isTauri,
     minimizeWindow,
+    stresBatal,
     stresCpu,
     toggleMaximizeWindow,
   } from '$lib/desktop';
@@ -109,6 +110,7 @@
       audio={audioAdaptor}
       loadSnapshot={desktop ? fetchSnapshot : undefined}
       runStress={desktop ? stresCpu : undefined}
+      runCancel={desktop ? stresBatal : undefined}
       loadState={muatKeadaan}
       saveState={simpanKeadaan}
       clearState={hapusKeadaan}

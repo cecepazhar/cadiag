@@ -59,7 +59,7 @@ pub fn kecepatan_usb_dari_kode(kode: u8) -> Result<u32, &'static str> {
 pub struct MentahJaringan {
     /// Nama adaptor seperti dilaporkan OS.
     pub nama: Option<String>,
-    /// Alamat MAC, misalnya `48:2A:E3:54:0D:7D`.
+    /// Alamat MAC, misalnya `02:00:00:00:00:01`.
     pub mac: Option<String>,
     /// Kecepatan tautan saat ini dalam Mbps; `None` bila tidak ada tautan.
     pub link_speed_mbps: Option<u64>,

@@ -40,6 +40,7 @@
     audio = null,
     loadSnapshot,
     runStress,
+    runCancel,
     loadState,
     saveState,
     clearState,
@@ -49,6 +50,7 @@
     audio?: AdaptorAudio | null;
     loadSnapshot?: () => Promise<DiagnosticResult>;
     runStress?: () => Promise<HasilStresJs>;
+    runCancel?: () => Promise<unknown>;
     loadState?: () => string | null;
     saveState?: (json: string) => void;
     clearState?: () => void;
@@ -129,6 +131,18 @@
       simpan(catatGagal(keadaan, 'stres', 'stres_tidak_dikenal'));
     } finally {
       sibuk = false;
+    }
+  }
+
+  /** Tombol batal selalu tersedia selama stres CPU singkat berjalan. */
+  async function batalkanStres(): Promise<void> {
+    if (!runCancel) {
+      return;
+    }
+    try {
+      await runCancel();
+    } catch {
+      // Tes tetap berhenti sendiri pada durasi 10 detik atau batas suhu.
     }
   }
 
@@ -381,6 +395,15 @@
               <p class="text-xs text-[var(--ca-text-secondary)]" data-testid="stres-berjalan">
                 {t(locale, 'inspectionStressRunning')}
               </p>
+              {#if runCancel}
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex" data-testid="stres-batal">
+                    <Button variant="secondary" size="sm" onclick={() => void batalkanStres()}>
+                      {t(locale, 'inspectionStressCancel')}
+                    </Button>
+                  </span>
+                </div>
+              {/if}
             {/if}
             {#if galatStres}
               <p class="text-xs text-[var(--ca-danger)]" role="alert" data-testid="galat-stres">
