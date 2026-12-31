@@ -25,7 +25,10 @@
 //! modul kernel, dan penanda restart update).
 //!
 //! Tahap 2 (CD-015): bagian sensor lewat crate `cadiag-sensors` (hwmon dan
-//! `thermal_throttle` Linux; sensor Windows tanpa driver menyusul di CD-016).
+//! `thermal_throttle` Linux).
+//!
+//! Tahap 2 (CD-016): sensor Windows tanpa driver di crate `cadiag-sensors`
+//! (zona termal ACPI lewat PDH, suhu GPU NVIDIA lewat NVML).
 //!
 //! Aturan yang dijaga crate ini:
 //!

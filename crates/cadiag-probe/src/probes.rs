@@ -8,9 +8,9 @@
 //! baterai, port, sensor, dan software tidak butuh hak administrator di kedua
 //! sistem.
 //!
-//! Probe sensor (CD-015) membaca hwmon dan `thermal_throttle` di Linux lewat
-//! `cadiag_sensors`; di platform lain hasilnya galat beralasan sampai CD-016
-//! menambah sensor Windows tanpa driver.
+//! Probe sensor (CD-015, CD-016) memakai crate `cadiag_sensors`: di Linux
+//! hwmon dan `thermal_throttle`; di Windows zona termal ACPI lewat PDH, suhu
+//! GPU NVIDIA lewat NVML, dan alasan untuk yang tidak tersedia tanpa driver.
 
 use std::sync::Arc;
 
@@ -156,8 +156,8 @@ impl Probe for ProbePorts {
     }
 }
 
-/// Probe bagian sensor (hwmon dan `thermal_throttle` Linux; sensor Windows
-/// tanpa driver di CD-016).
+/// Probe bagian sensor (hwmon dan `thermal_throttle` Linux; zona termal ACPI
+/// dan suhu GPU NVIDIA di Windows tanpa driver).
 pub struct ProbeSensors;
 
 impl Probe for ProbeSensors {
@@ -166,7 +166,7 @@ impl Probe for ProbeSensors {
     }
 
     fn nama(&self) -> &'static str {
-        "sensor-hwmon"
+        "sensor-platform"
     }
 
     fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {

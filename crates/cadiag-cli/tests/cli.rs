@@ -875,6 +875,51 @@ fn sensors_json_terurai_dan_platform_benar() -> Result<(), Galat> {
             "di Linux hwmon harus terbaca"
         );
         assert_eq!(hasil.kode, Some(0));
+    } else if cfg!(target_os = "windows") {
+        // Di Windows tanpa driver: ACPI (PDH) dan NVML; atau `unavailable`
+        // dengan alasan bila mesin tidak punya zona termal ACPI.
+        let status = nilai
+            .get("status")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        assert!(
+            status == "ok" || status == "unavailable",
+            "status: {status}"
+        );
+        if status == "ok" {
+            assert_eq!(hasil.kode, Some(0));
+            let data = nilai.get("data").ok_or("data harus ada")?;
+            let suhu = data.get("temperatures").ok_or("temperatures harus ada")?;
+            let daftar = suhu
+                .get("value")
+                .and_then(|v| v.as_array())
+                .ok_or("daftar suhu harus ada")?;
+            assert!(
+                daftar.iter().any(|r| r
+                    .get("label")
+                    .and_then(|l| l.get("value"))
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|l| l.contains("ACPI"))),
+                "harus ada bacaan berlabel ACPI"
+            );
+            let alasan_kipas = data
+                .get("fans")
+                .and_then(|f| f.get("reason"))
+                .and_then(|r| r.as_str())
+                .unwrap_or_default();
+            assert!(
+                alasan_kipas.contains("PawnIO"),
+                "kipas tanpa driver harus beralasan: {alasan_kipas}"
+            );
+        } else {
+            let alasan = nilai
+                .get("reason")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            assert!(!alasan.is_empty(), "alasan tidak boleh kosong");
+            assert_eq!(hasil.kode, Some(1));
+        }
     } else {
         assert_eq!(
             nilai.get("status").and_then(|v| v.as_str()),
@@ -906,6 +951,34 @@ fn sensors_manusia_mengikuti_bahasa() -> Result<(), Galat> {
                 || en.out.contains("Fans")
                 || en.out.contains("Voltages")
         );
+    } else if cfg!(target_os = "windows") {
+        assert!(
+            id.kode == Some(0) || id.kode == Some(1),
+            "sensors id: {:?} {}",
+            id.kode,
+            id.err
+        );
+        assert!(
+            en.kode == Some(0) || en.kode == Some(1),
+            "sensors en: {:?} {}",
+            en.kode,
+            en.err
+        );
+        if id.kode == Some(0) {
+            assert!(
+                id.out.contains("Suhu") && id.out.contains("ACPI"),
+                "id: {}",
+                id.out
+            );
+            assert!(
+                en.out.contains("Temperatures") && en.out.contains("ACPI"),
+                "en: {}",
+                en.out
+            );
+        } else {
+            assert!(id.out.contains("tidak tersedia"), "id: {}", id.out);
+            assert!(en.out.contains("unavailable"), "en: {}", en.out);
+        }
     } else {
         assert_eq!(id.kode, Some(1));
         assert!(id.out.contains("tidak tersedia"));

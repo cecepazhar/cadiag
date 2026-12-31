@@ -2,36 +2,45 @@
 //!
 //! Tahap 2 (CD-015): pembacaan hwmon Linux (`/sys/class/hwmon/hwmon*`) dan
 //! `thermal_throttle` (`/sys/devices/system/cpu/cpu*/thermal_throttle`).
-//! Sensor Windows tanpa driver ada di CD-016 dan PawnIO opsional di CD-017.
+//!
+//! Tahap 2 (CD-016): sensor Windows tanpa driver di [`windows`]: zona termal
+//! ACPI lewat performance counter PDH (berlabel ACPI, bukan suhu CPU), suhu GPU
+//! NVIDIA lewat NVML resmi, dan alasan untuk kipas, tegangan, throttling, serta
+//! API AMD/Intel yang belum didukung. PawnIO opsional di CD-017.
 //!
 //! Aturan yang dijaga modul ini:
 //!
-//! - Semua bacaan hanya membaca berkas sysfs; tidak ada jalur tulis dan tidak
-//!   ada program luar yang dijalankan.
+//! - Semua bacaan hanya membaca berkas sysfs atau API OS; tidak ada jalur tulis
+//!   dan tidak ada program luar yang dijalankan.
 //! - Nilai mustahil dibuang: bacaannya tetap tercatat, nilainya [`Value::Absent`]
 //!   dengan alasan yang menyebut berkas, angka, dan rentang yang dipakai.
 //! - Nama chip hwmon umum diberi label yang bisa dibaca manusia; chip lain
 //!   memakai nama yang dilaporkan kernel apa adanya.
 //! - Tidak ada nilai karangan: chip tanpa berkas `temp*_input` tidak
-//!   menghasilkan bacaan suhu.
+//!   menghasilkan bacaan suhu; sensor yang tidak tersedia membawa alasan.
 //!
 //! ```no_run
 //! use cadiag_sensors::baca;
 //!
-//! let sensors = baca()?; // di Linux: hwmon sungguhan; di platform lain: Err beralasan
+//! let sensors = baca()?; // Linux: hwmon; Windows: ACPI (PDH) dan NVML
 //! # Ok::<(), cadiag_model::Reason>(())
 //! ```
 
-#![deny(unsafe_code)]
+#![cfg_attr(not(windows), deny(unsafe_code))]
 
 mod hwmon;
 mod throttle;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod windows;
 
 use std::path::Path;
 
 use cadiag_model::{Reason, Sensors, Source, Value};
 
 pub use hwmon::{KIPAS_MAKS_RPM, SUHU_MAKS_C, SUHU_MIN_C, TEGANGAN_MAKS_V, nama_chip};
+#[cfg(windows)]
+pub use windows::JEDA_SAMPEL_MS;
 
 /// Akar sysfs Linux.
 pub const AKAR_SYSFS: &str = "/sys";
@@ -48,8 +57,10 @@ pub(crate) fn sumber(teks: impl Into<String>) -> Source {
 
 /// Sensor platform ini.
 ///
-/// Di Linux membaca `/sys/class/hwmon` dan `thermal_throttle`; di platform lain
-/// belum ada pembaca, jadi hasilnya [`Err`] dengan alasan yang jelas.
+/// Di Linux membaca `/sys/class/hwmon` dan `thermal_throttle`; di Windows
+/// membaca zona termal ACPI lewat PDH dan suhu GPU NVIDIA lewat NVML; di
+/// platform lain belum ada pembaca, jadi hasilnya [`Err`] dengan alasan yang
+/// jelas.
 #[cfg(target_os = "linux")]
 pub fn baca() -> Result<Sensors, Reason> {
     sysfs(Path::new(AKAR_SYSFS))
@@ -57,12 +68,22 @@ pub fn baca() -> Result<Sensors, Reason> {
 
 /// Sensor platform ini.
 ///
-/// Di Linux membaca `/sys/class/hwmon` dan `thermal_throttle`; di platform lain
-/// belum ada pembaca, jadi hasilnya [`Err`] dengan alasan yang jelas.
-#[cfg(not(target_os = "linux"))]
+/// Di Windows tanpa driver: zona termal ACPI lewat performance counter PDH
+/// dan suhu GPU NVIDIA lewat NVML resmi; kipas, tegangan, dan throttling
+/// `tidak tersedia` dengan alasan yang menyebut PawnIO opsional (CD-017).
+#[cfg(windows)]
+pub fn baca() -> Result<Sensors, Reason> {
+    windows::baca()
+}
+
+/// Sensor platform ini.
+///
+/// Platform ini belum punya pembaca sensor tanpa driver, jadi hasilnya [`Err`]
+/// dengan alasan yang jelas.
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn baca() -> Result<Sensors, Reason> {
     Err(alasan(
-        "sensor hwmon membaca sysfs /sys/class/hwmon yang hanya ada di Linux; sensor platform ini tanpa driver belum punya pembaca (CD-016)",
+        "sensor hwmon membaca sysfs /sys/class/hwmon yang hanya ada di Linux; platform ini belum punya pembaca sensor tanpa driver",
     ))
 }
 

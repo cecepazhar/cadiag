@@ -85,7 +85,7 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
 | `gpu` | Windows: DXGI `EnumAdapters1`/`GetDesc1` + registry kelas Display (`ProviderName`, `DriverVersion`); Linux: sysfs DRM `/sys/class/drm/card*`. Monitor: EDID dari registry `Enum\DISPLAY\*\*\Device Parameters` (enumerasi SetupAPI) atau `/sys/class/drm/*/edid` | `dilaporkan` |
 | `battery` | Windows: `IOCTL_BATTERY_QUERY_TAG` / `_INFORMATION` / `_STATUS` pada perangkat kelas Battery (SetupAPI); Linux: `/sys/class/power_supply/*` bertipe `Battery` | `dilaporkan`; keausan `perkiraan` (turunan) |
 | `ports` | Windows: `GetIfTable2` + registry kelas Net (`Speed & Duplex`), enumerasi SetupAPI (`PCI`, `USB`, kelas Bluetooth), `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX`, `DEVPKEY_PciDevice_CurrentLinkSpeed`/`MaxLinkSpeed`; Linux: `/sys/class/net`, `/sys/bus/usb/devices`, `/sys/bus/pci/devices`, `/sys/class/bluetooth` | `dilaporkan` |
-| `sensors` | Linux: `/sys/class/hwmon/hwmon*` (`name`, `temp*_input`, `fan*_input`, `in*_input`, `*_label`) dan `/sys/devices/system/cpu/cpu*/thermal_throttle`; Windows belum ada pembaca (CD-016) | `dilaporkan` |
+| `sensors` | Linux: `/sys/class/hwmon/hwmon*` (`name`, `temp*_input`, `fan*_input`, `in*_input`, `*_label`) dan `/sys/devices/system/cpu/cpu*/thermal_throttle`. Windows tanpa driver: zona termal ACPI lewat performance counter PDH `\Thermal Zone Information(*)\High Precision Temperature`/`Temperature`, suhu GPU NVIDIA lewat NVML (`nvml.dll`); kipas, tegangan, throttling, dan GPU AMD/Intel `tidak tersedia` dengan alasan | `dilaporkan` |
 | `software` | Windows: registry `Uninstall` 64-bit, 32-bit (`WOW6432Node`), dan `HKCU`; driver dari registry `Control\Class`; update tertunda dari penanda restart Windows Update/CBS. Linux: `/var/lib/dpkg/status`, `rpmdb.sqlite` (RPM), `/proc/modules` | `dilaporkan` |
 | `os` | Windows: registry `CurrentVersion` + `RtlGetVersion`; Linux: `/etc/os-release` + `/proc/sys/kernel/osrelease` | `dilaporkan` |
 
@@ -191,8 +191,11 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
   tertunda yang bisa dibaca luring, jadi medan itu `tidak tersedia` dengan
   alasan.
 - Sensor (Linux): hwmon dan `thermal_throttle` dibaca crate `cadiag-sensors`
-  lewat `ProbeSensors`; rincian di bagian [Sensor Linux](#sensor-linux-cadiag-sensors).
-  Di Windows bagian ini belum punya pembaca sensor tanpa driver (CD-016).
+  lewat `ProbeSensors`; rincian di bagian [Sensor platform](#sensor-platform-cadiag-sensors).
+- Sensor (Windows tanpa driver): zona termal ACPI lewat performance counter
+  PDH (berlabel ACPI, bukan suhu CPU) dan suhu GPU NVIDIA lewat NVML; kipas,
+  tegangan, throttling, serta GPU AMD/Intel `tidak tersedia` dengan alasan.
+  Tidak ada driver yang dipasang dan tidak ada program luar yang dijalankan.
 - Di Windows semua probe berjalan tanpa hak administrator. Di Linux probe RAM
   dan board butuh hak administrator karena berkas DMI di sysfs hanya bisa
   dibaca root.
@@ -337,16 +340,17 @@ for p in &daftar {
   dengan semua bacaan tidak tersedia beralasan "perlu hak administrator" dan
   `sehat() = false`.
 
-## Sensor Linux (`cadiag-sensors`)
+## Sensor platform (`cadiag-sensors`)
 
 Tahap 2 (CD-015) menambah pembacaan sensor Linux di crate `cadiag-sensors`
-(hwmon dan `thermal_throttle`); `cadiag-probe` membungkusnya sebagai
-`ProbeSensors` untuk bagian `sensors`. Sensor Windows tanpa driver ada di
-CD-016 dan PawnIO opsional di CD-017; di luar Linux `baca()` mengembalikan
-galat beralasan.
+(hwmon dan `thermal_throttle`); tahap 2 (CD-016) menambah sensor Windows tanpa
+driver (zona termal ACPI lewat PDH dan suhu GPU NVIDIA lewat NVML).
+`cadiag-probe` membungkusnya sebagai `ProbeSensors` untuk bagian `sensors`.
+PawnIO opsional di CD-017; di platform lain `baca()` mengembalikan galat
+beralasan.
 
 ```rust
-let sensors = cadiag_sensors::baca()?;   // di Linux: /sys sungguhan
+let sensors = cadiag_sensors::baca()?;   // Linux: /sys; Windows: ACPI (PDH) + NVML
 ```
 
 - **hwmon** (`/sys/class/hwmon/hwmon*`): `name`, `tempN_input` (miliderajat
@@ -377,6 +381,42 @@ let sensors = cadiag_sensors::baca()?;   // di Linux: /sys sungguhan
   beberapa chip (`coretemp`, `nct6775`, `acpitz`, `amdgpu`, `thinkpad`, chip
   tak dikenal) untuk label, satuan, batas rentang, nilai mustahil, berkas
   rusak, dan `thermal_throttle`.
+
+### Sensor Windows tanpa driver (CD-016)
+
+Tanpa driver, yang bisa dibaca hanya yang disediakan API resmi Windows:
+
+- **Zona termal ACPI** lewat performance counter PDH (`pdh.dll`):
+  `\Thermal Zone Information(*)\High Precision Temperature` (sepuluh Kelvin,
+  dipilih bila ada) atau `\Thermal Zone Information(*)\Temperature` (Kelvin).
+  Nilai diubah ke °C (dua desimal), bermutu `dilaporkan`. Label selalu
+  berbentuk `Zona termal ACPI (<instans>; bukan pengganti suhu CPU)` — suhu
+  ACPI sering bukan suhu CPU. Counter ini terbaca tanpa hak administrator.
+- **Suhu GPU NVIDIA** lewat NVML resmi yang dimuat dinamis: `nvml.dll` dicari
+  di System32 (driver DCH) lalu `%ProgramW6432%\NVIDIA Corporation\NVSMI`
+  (driver standar). Fungsi yang dipanggil hanya `nvmlInit_v2`,
+  `nvmlDeviceGetCount_v2`, `nvmlDeviceGetHandleByIndex_v2`,
+  `nvmlDeviceGetTemperature` (`NVML_TEMPERATURE_GPU`), `nvmlDeviceGetName`,
+  dan `nvmlShutdown`; label `GPU NVIDIA (NVML): <nama>`. Tanpa `nvml.dll`
+  hasilnya `tidak tersedia` dengan alasan yang menyebut kedua lokasi itu.
+- **GPU AMD (ADL) dan Intel (IGCL)** belum didukung; bacaannya tercatat
+  `tidak tersedia` dengan alasan, bukan nol.
+- **Kipas, tegangan, dan throttling** tidak punya API resmi Windows tanpa
+  driver: ketiganya `tidak tersedia` dengan alasan yang menyebut PawnIO
+  opsional (CD-017).
+- **Nilai yang tidak berubah ditandai meragukan.** Dua sampel diambil
+  berjarak `JEDA_SAMPEL_MS` (1000 ms); bacaan yang sama persis ditambah
+  `; meragukan: nilai tidak berubah pada dua bacaan berjarak 1000 ms` pada
+  label. Ini menandai suhu ACPI yang beku; nilai tetap dilaporkan apa adanya.
+- Nilai di luar rentang wajar (−40..150 °C) menjadi `tidak tersedia` dengan
+  alasan; kegagalan bagian hanya bila tidak satu pun suhu terbaca, dan
+  alasannya menyebut sebab ACPI dan NVML.
+- Uji unit di `crates/cadiag-sensors/src/windows.rs` memakai sampel tiruan
+  (label ACPI, penanda meragukan, nilai mustahil, semua medan kosong
+  beralasan, galat gabungan); uji nyata di `tests/windows.rs` memeriksa mesin
+  ini: tiap medan kosong membawa alasan, tiap nilai membawa mutu dan sumber,
+  suhu ACPI berlabel ACPI. Semua panggilan hanya membaca; tidak ada driver,
+  service, atau program luar.
 
 ## Engine dan probe
 
@@ -422,7 +462,9 @@ grafis dan monitor) dan `summary` ikut memuat bagian `gpu`. Sejak CD-009
 ditambah `battery` (baterai dan daya). Sejak CD-010 ditambah `ports` (jaringan,
 USB, PCI, Bluetooth). Sejak CD-014 ditambah `software` (aplikasi, driver,
 update tertunda). Sejak CD-015 ditambah `sensors` (sensor Linux hwmon dan
-`thermal_throttle`; platform lain `tidak tersedia` dengan alasan).
+`thermal_throttle`). Sejak CD-016 `sensors` di Windows membaca zona termal
+ACPI lewat PDH dan suhu GPU NVIDIA lewat NVML; kipas, tegangan, throttling,
+dan GPU AMD/Intel `tidak tersedia` dengan alasan.
 
 ```sh
 cargo run -p cadiag-cli -- doctor
