@@ -121,9 +121,11 @@ dependencies = [
 name = "cadiag-cli"
 version = "0.1.0"
 dependencies = [
+ "cadiag-agent",
  "cadiag-engine",
  "cadiag-model",
  "cadiag-probe",
+ "cadiag-proto",
  "cadiag-rules",
  "cadiag-tests",
  "catui",

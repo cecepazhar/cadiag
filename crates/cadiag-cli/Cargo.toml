@@ -17,9 +17,11 @@ name = "cadiag"
 path = "src/main.rs"
 
 [dependencies]
+cadiag-agent = { path = "../cadiag-agent" }
 cadiag-engine = { path = "../cadiag-engine" }
 cadiag-model = { path = "../cadiag-model" }
 cadiag-probe = { path = "../cadiag-probe" }
+cadiag-proto = { path = "../cadiag-proto" }
 cadiag-rules = { path = "../cadiag-rules" }
 cadiag-tests = { path = "../cadiag-tests" }
 # CATUI dikunci ke satu commit (02-Arsitektur bagian 3; FR-52).

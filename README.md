@@ -79,16 +79,67 @@ bagian 3. Pesan adalah JSON terkompresi zlib di dalam bingkai 10 bita:
 
 ### Crate agen (`cadiag-agent`)
 
+`crates/cadiag-agent` berisi runtime agen: pasangan kunci Ed25519
+(`IdentitasAgen`, kunci privat tidak pernah keluar), pin sidik jari sertifikat
+TLS dengan verifier rustls sendiri (`pin_cocok`, `KlienAgen`), pendaftaran token
++ tantangan + sesi, permintaan tantangan baru setelah proses dimulai ulang
+(`minta_tantangan`), antrean keluar 24 jam/50 MB dengan ID unik (`Antrean`),
+jeda sambung membesar maksimal 5 menit (`JedaSambung`), penyaring perintah
+tertutup (`perintah_dari_bingkai_server`) yang menolak perintah asing walau
+datang dari server bersertifikat sah, dan penyimpanan konfigurasi/kunci/antrean
+di folder data (`SimpananAgen`). Transport tahap ini adalah HTTPS
+request/response berbingkai CDGP di atas TLS (semua sambungan dimulai agen,
+tanpa port masuk); upgrade WebSocket (WSS) belum diuji.
+
+Berkas agen di folder data (bawaan Windows `%ProgramData%\CADiag\agent`, Linux
+`/var/lib/cadiag/agent`, dapat diubah lewat `--data-dir` atau `CADIAG_AGENT_DIR`):
+
+| Berkas | Isi |
+|---|---|
+| `agent.json` | Alamat server, sidik jari, ID agen, ID mesin, interval (30-3600 detik, bawaan 300) |
+| `agent.key` | Benih kunci privat Ed25519; mode 0600 di Unix, di Windows mengikuti ACL folder data |
+| `agent-antrean.json` | Antrean pesan keluar 24 jam / 50 MB yang bertahan saat proses berhenti |
+
+`cadiag agent enroll <token>` mendaftar dan menyimpan konfigurasi + kunci;
+`cadiag agent status` melaporkan keadaan tersimpan (kode 10 jujur bila belum
+terdaftar); `cadiag agent run` menjalankan mode konsol (meminta tantangan baru,
+mengautentikasi, mengirim snapshot, memproses perintah tertutup, dan jeda
+sambung acak saat server putus). `--once` menjalankan satu siklus untuk uji atau
+otomasi. Perintah `RescanAll`/`SmartRefresh` memicu snapshot baru dan konfirmasi
+`ok`; `SetInterval` memperbarui interval tersimpan; `CpuTestShort`/`RamTestQuick`
+belum dijalankan agen konsol tahap ini sehingga dikonfirmasi `failed` secara
+jujur.
+
+### Paket service agen (`crates/cadiag-agent/packaging/`)
+
+Skrip pasang dan copot untuk pemilik; **tidak dipasang otomatis** oleh build,
+uji, atau PC pengembang. Teks dua bahasa ada di berkas skrip dan README paket.
+
+| Berkas | Isi |
+|---|---|
+| `packaging/windows/install-service.ps1` | Pasang service Windows `CADiagAgent` (`"<cadiag.exe>" agent run`), akun `NT AUTHORITY\LocalService`, folder data `%ProgramData%\CADiag\agent` hanya dapat diakses Administrators dan LocalService, restart-saat-gagal, senyap |
+| `packaging/windows/uninstall-service.ps1` | Hentikan dan hapus service; data dipertahankan kecuali `-RemoveData` |
+| `packaging/linux/cadiag-agent.service` | Unit systemd: `User=cadiag-agent`, `Group=cadiag-agent`, `ExecStart=/usr/bin/cadiag agent run`, `NoNewPrivileges=yes`, `CapabilityBoundingSet=` kosong, `ProtectSystem=strict`, `ProtectHome=yes`, `ReadWritePaths=/var/lib/cadiag/agent`, `PrivateTmp=yes`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `SystemCallFilter=@system-service`, `UMask=0077` |
+| `packaging/linux/install-service.sh`, `uninstall-service.sh` | Buat pengguna sistem `cadiag-agent`, folder data `/var/lib/cadiag/agent` (0700, kunci/konfigurasi 0600), pasang unit, `systemctl enable --now`; copot dengan opsi `--purge` |
+| `packaging/README.md` | Penjelasan pemasangan, akun, dan hak minimum |
+
+Validasi statis ada di uji `crates/cadiag-agent/tests/kemasan_layanan.rs`; pada
+bukti tugas, skrip PowerShell diurai dengan parser AST PowerShell dan skrip
+Linux dengan `bash -n` tanpa memasang service di PC pengembang.
 `crates/cadiag-agent` berisi runtime agen tingkat pustaka: pasangan kunci
 Ed25519 (`IdentitasAgen`, kunci privat tidak pernah keluar), pin sidik jari
 sertifikat TLS dengan verifier rustls sendiri (`pin_cocok`, `KlienAgen`),
 pendaftaran token + tantangan + sesi, antrean keluar 24 jam/50 MB dengan ID
 unik (`Antrean`), jeda sambung membesar maksimal 5 menit (`JedaSambung`), dan
 penyaring perintah tertutup (`perintah_dari_bingkai_server`) yang menolak
-perintah asing walau datang dari server bersertifikat sah. Transport tahap ini
-adalah HTTPS request/response berbingkai CDGP di atas TLS (semua sambungan
-dimulai agen, tanpa port masuk); upgrade WebSocket (WSS) belum diuji. CLI
-`cadiag agent` belum disambungkan ke crate ini.
+perintah asing walau datang dari server bersertifikat sah. `proses_perintah`
+menambahkan pemeriksaan batas keselamatan oleh agen sendiri (`keamanan.rs`:
+suhu stres, durasi 60 detik tanpa sensor, baterai di bawah 30% tanpa charger,
+RAM 70%/sisa 1 GiB, interval 30–3600 detik), pemberitahuan lokal dua bahasa
+sebelum perintah dijalankan (`pemberitahuan.rs`), dan catatan audit agen
+(`audit.rs`). Transport tahap ini adalah HTTPS request/response berbingkai CDGP
+di atas TLS (semua sambungan dimulai agen, tanpa port masuk); upgrade WebSocket
+(WSS) belum diuji. CLI `cadiag agent` belum disambungkan ke crate ini.
 
 ```rust
 use cadiag_proto::{IdPesan, IsiPesan, Perintah, Pesan};
@@ -788,6 +839,8 @@ cargo run -p cadiag-cli -- test audio            # hanya rencana, tanpa suara
 cargo run -p cadiag-cli -- test audio --play --mode left
 cargo run -p cadiag-cli -- inspect --json
 cargo run -p cadiag-cli -- license
+cargo run -p cadiag-cli -- agent status --data-dir <folder-uji>
+cargo run -p cadiag-cli -- agent run --once --data-dir <folder-uji>
 cargo run -p cadiag-cli -- tui                   # layar penuh (butuh terminal)
 cargo run -p cadiag-cli -- tui --json --width 80 --height 24
 ```
@@ -833,13 +886,22 @@ cargo run -p cadiag-cli -- tui --json --width 80 --height 24
   menggantung. Dengan `--json` keempat layar dirender offscreen ke buffer
   80×24/120×40 (`--width`, `--height`) tanpa TTY dan keluar sebagai
   `cadiag.tui/1` (`screens.ringkasan|sensor|disk|temuan` berupa daftar baris).
-- **`agent enroll|status|run`** dikenali dan menghasilkan pesan dua bahasa yang
-  jujur dengan kode 10: runtime agen belum ada di CORE. Tidak ada perubahan
-  yang dilakukan.
-- **`agent enroll|status|run`** dan **`tui`** dikenali dan menghasilkan pesan
-  dua bahasa yang jujur dengan kode 10: crate `cadiag-agent` sudah ada, tetapi
-  perintah CLI/service belum disambungkan ke crate itu; TUI menunggu crate
-  `catui` (CD-024). Tidak ada perubahan yang dilakukan.
+- **`agent enroll <token>`** mendaftar dengan token sekali pakai, mencocokkan
+  sidik jari TLS server, membuat kunci Ed25519, menandatangani tantangan, lalu
+  menyimpan `agent.json` dan `agent.key` (0600 di Unix) di folder data
+  (`--data-dir`/`CADIAG_AGENT_DIR`, bawaan folder data sistem). JSON:
+  `cadiag.agent.enroll/1`.
+- **`agent status`** melaporkan konfigurasi tersimpan (`cadiag.agent.status/1`);
+  kode 10 dengan galat `belum_terdaftar` bila belum terdaftar.
+- **`agent run`** menjalankan mode konsol: meminta tantangan baru, autentikasi,
+  mengirim snapshot dengan antrean persisten 24 jam/50 MB, memproses perintah
+  tertutup (`RescanAll`/`SmartRefresh` kirim snapshot baru + `ok`,
+  `SetInterval` simpan interval + `ok`, `CpuTestShort`/`RamTestQuick`
+  dikonfirmasi `failed` karena belum dijalankan agen konsol tahap ini), dan
+  jeda sambung acak maksimal 5 menit saat server putus. `--once` satu siklus
+  lalu keluar (JSON `cadiag.agent.run/1`); saat server tak terjangkau, snapshot
+  disimpan di antrean dan perintah keluar 10 dengan alasan jujur. Kode 10
+  `belum_terdaftar` bila folder data belum berisi konfigurasi.
 - Pada keluaran manusia, setiap nilai ditulis bersama mutunya (`terukur`,
   `dilaporkan`, `perkiraan`) dan nilai yang tidak tersedia disertai alasannya.
 - **`--json`** berlaku untuk semua perintah dan boleh diletakkan sebelum atau
@@ -862,7 +924,9 @@ cargo run -p cadiag-cli -- tui --json --width 80 --height 24
   0. `test audio` keluar 1 bila perangkat tidak tersedia, 0 bila selesai atau
   dibatalkan. `inspect` mengikuti nilai kesehatan aturan (`A`→0, `B`/`?`→1,
   `C`/`D`→2, kegagalan hak→3). `tui` mengikuti aturan yang sama; `tui` tanpa
-  `--json` di luar terminal dan `agent` yang belum tersedia keluar 10.
+  `--json` di luar terminal keluar 10. `agent` keluar 10 dengan alasan jujur
+  bila belum terdaftar, gagal mendaftar, atau (pada `run --once`) server tidak
+  terjangkau; `agent run` tanpa `--once` berjalan terus sampai dihentikan.
   `?` (data utama kurang) dipetakan ke 1, bukan 0.
 
 ## Mesin audio (cadiag-tests)
@@ -1046,6 +1110,54 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 Tidak ada dependensi npm/crate pihak ketiga baru: desktop menambah dependensi
 path `cadiag-tests` (mesin audio sudah memakai `cpal` yang tercatat).
+
+## Inspeksi terpandu (CD-029)
+
+FR-17: alur inspeksi berurutan cepat (target di bawah 5 menit) di rute desktop
+`/inspeksi`. Setiap langkah boleh dilewati dengan alasan dan inspeksi bisa
+dilanjutkan setelah aplikasi ditutup lalu dibuka lagi.
+
+| Bagian | Isi |
+|---|---|
+| `packages/ui/src/lib/inspection.ts` | Logika murni: urutan 7 langkah (`ringkasan`, `layar`, `audio`, `keyboard`, `touchpad`, `kamera`, `stres`), transisi status, alasan lewati, serialisasi simpanan, ringkasan akhir, klasifikasi hasil stres |
+| `packages/ui/src/lib/GuidedInspection.svelte` | Komponen Svelte 5 + CAUI: satu langkah aktif, daftar langkah dengan status bertext, tombol Lewati + pilihan alasan, langkah otomatis mulai sendiri, ringkasan akhir lulus/gagal/dilewati |
+| `apps/desktop/src/routes/inspeksi/+page.svelte` | Rute `/inspeksi`; menyimpan keadaan ke `localStorage` (`cadiag-inspeksi-v1`) hanya status/alasan/ringkasan penilaian |
+| `apps/desktop/src-tauri/src/stres.rs` | Perintah `stres_cpu`: stres CPU 10 detik memakai mesin CD-019 (`SumberSistem`, batas aman 95 °C/5 °C di bawah batas CPU tetap) |
+| `apps/desktop/src/routes/+page.svelte` | Tombol navigasi "Inspeksi terpandu" di dasbor |
+
+- **Langkah.** `ringkasan` (otomatis: snapshot + penilaian), `layar` (tautan ke
+  `/tes-layar` dengan penilaian pengguna), `audio`, `keyboard`, `touchpad`,
+  `kamera` (komponen tes perangkat yang sudah ada + penilaian pengguna), dan
+  `stres` (otomatis: beban CPU 10 detik). Data uji tetap nyata dari perangkat;
+  tidak ada hasil karangan.
+- **Lewati.** Setiap langkah punya tombol Lewati dengan alasan baku
+  (`dilewati oleh pengguna`, `perangkat tidak ada`, `perangkat tidak didukung`,
+  `tidak sempat dalam alur cepat`). Alasan selalu disimpan dan tampil di
+  ringkasan akhir bersama status `dilewati`.
+- **Bersambung.** Keadaan (versi, indeks langkah, status tiap langkah, alasan
+  lewati, ringkasan penilaian A–D/?) disimpan sebagai JSON di `localStorage`;
+  dibaca ulang dengan validasi ketat dan kembali ke langkah terakhir. Simpanan
+  rusak/versi asing diabaikan dan inspeksi mulai dari awal. Tidak ada identitas
+  mesin, suara, gambar, atau ketikan yang disimpan.
+- **Penilaian jujur.** Ringkasan akhir menghitung lulus/gagal/dilewati/belum per
+  langkah. Putusan `lulus` (sehat) hanya bila SEMUA langkah lulus; langkah yang
+  dilewati membuat putusan `tidak lengkap` dan secara eksplisit ditulis
+  "dilewati tidak dihitung sehat". Langkah gagal membuat putusan `gagal`.
+- **Stres singkat.** `stres_cpu` memakai `cadiag_tests::jalankan_stres` durasi
+  tetap 10 detik (tidak bisa diubah frontend) dan mengembalikan sebab berhenti,
+  suhu/frekuensi/throttling sebagai nilai model atau alasan. Klasifikasi: lulus
+  bila `waktu_habis` tanpa throttling; gagal bila throttling, batas suhu, sensor
+  suhu hilang, atau dibatalkan.
+- **Verifikasi.** `packages/ui/tests/inspection.test.mjs` (urutan, lewati
+  beralasan, lulus/gagal, bersambung, simpanan rusak, klasifikasi stres, uji
+  statis komponen), `apps/desktop/tests/desktop.test.mjs`, uji Rust `stres.rs`
+  dan `tests/tanpa_simpan.rs`. Tidak ada dependensi npm/crate baru.
+
+```sh
+pnpm --filter @cadiag/ui run check && pnpm --filter @cadiag/ui run test
+pnpm --filter @cadiag/desktop run check && pnpm --filter @cadiag/desktop run test
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
 
 ## Layar informasi desktop (CD-026)
 

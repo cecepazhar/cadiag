@@ -27,7 +27,7 @@ use rustls::{
 
 use crate::galat::GalatAgen;
 use crate::identitas::IdentitasAgen;
-use crate::perintah::perintah_dari_bingkai_server;
+use crate::perintah::{PerintahServer, pesan_perintah_dari_bingkai_server};
 use crate::pin::sidik_jari_dari_der;
 
 const BATAS_WAKTU_DETIK: u64 = 15;
@@ -196,6 +196,11 @@ fn id_acak(awalan: &str) -> Result<IdPesan, GalatAgen> {
     IdPesan::new(format!("{awalan}-{}", hex(&bita))).map_err(GalatAgen::Protokol)
 }
 
+/// Membuat ID pesan unik untuk pesan agen (snapshot atau ack).
+pub fn id_pesan_baru(awalan: &str) -> Result<IdPesan, GalatAgen> {
+    id_acak(awalan)
+}
+
 fn urai_chunked(badan: &[u8]) -> Result<Vec<u8>, GalatAgen> {
     let mut sisa = badan;
     let mut hasil = Vec::new();
@@ -293,6 +298,28 @@ impl KlienAgen {
     pub fn dari_token_server(token: TokenServer) -> Result<Self, GalatAgen> {
         let identitas = IdentitasAgen::baru()?;
         Self::dengan_identitas(token, identitas)
+    }
+
+    /// Membuat klien dari konfigurasi tersimpan (pascapendaftaran).
+    ///
+    /// Token pendaftaran tidak dipakai lagi; rahasia pengganti hanya memenuhi
+    /// bentuk `TokenServer` karena alamat dan sidik jari sudah tersimpan.
+    pub fn dari_tersimpan(
+        alamat: &str,
+        sidik_jari: &SidikJari,
+        identitas: IdentitasAgen,
+        agent_id: IdAgen,
+    ) -> Result<Self, GalatAgen> {
+        let token = TokenServer::baru(alamat, sidik_jari, "0000000000000000")
+            .map_err(GalatAgen::Protokol)?;
+        let konfigurasi = konfigurasi_pin(token.sidik_jari())?;
+        Ok(Self {
+            token,
+            identitas,
+            agent_id: Some(agent_id),
+            sesi: None,
+            konfigurasi,
+        })
     }
 
     /// Membuat klien dengan identitas tertentu (misalnya identitas yang
@@ -440,11 +467,35 @@ impl KlienAgen {
         Ok(())
     }
 
-    /// Mengirim pesan agen (snapshot atau ack) memakai sesi terautentikasi.
-    pub fn kirim_pesan(&mut self, pesan: &Pesan) -> Result<HasilKirim, GalatAgen> {
+    /// Meminta tantangan nonce baru bagi agen yang sudah terdaftar (misalnya
+    /// setelah proses agen atau server dimulai ulang).
+    pub fn minta_tantangan(&mut self) -> Result<Nonce, GalatAgen> {
+        let agent_id = self.agent_id.clone().ok_or(GalatAgen::SesiBelumAda)?;
+        let id_agen = agent_id.ke_hex();
+        let jawaban = self.kirim_http(
+            "POST",
+            "/api/agent/challenge",
+            &[("X-Cadiag-Agent-Id", id_agen.as_str())],
+            &[],
+        )?;
+        if jawaban.status != 200 {
+            return Err(ditolak(jawaban.status, &jawaban.body));
+        }
+        let pesan = Pesan::dari_bingkai_server(&jawaban.body).map_err(GalatAgen::Protokol)?;
+        match pesan.isi {
+            IsiPesan::Tantangan(tantangan) => Ok(tantangan.nonce),
+            lain => Err(GalatAgen::Data(format!(
+                "balasan tantangan bukan challenge melainkan {}",
+                lain.jenis()
+            ))),
+        }
+    }
+
+    /// Mengirim bingkai CDGP mentah (misalnya dari antrean) memakai sesi
+    /// terautentikasi. Status 200 dan 409 (duplikat) dianggap berhasil.
+    pub fn kirim_bingkai_mentah(&mut self, bingkai: &[u8]) -> Result<HasilKirim, GalatAgen> {
         let agent_id = self.agent_id.clone().ok_or(GalatAgen::SesiBelumAda)?;
         let sesi = self.sesi.clone().ok_or(GalatAgen::SesiBelumAda)?;
-        let bingkai = pesan.ke_bingkai().map_err(GalatAgen::Protokol)?;
         let id_agen = agent_id.ke_hex();
         let jawaban = self.kirim_http(
             "POST",
@@ -453,15 +504,26 @@ impl KlienAgen {
                 ("X-Cadiag-Agent-Id", id_agen.as_str()),
                 ("X-Cadiag-Sesi", sesi.as_str()),
             ],
-            &bingkai,
+            bingkai,
         )?;
-        Ok(HasilKirim {
-            status: jawaban.status,
-        })
+        if jawaban.status == 200 || jawaban.status == 409 {
+            Ok(HasilKirim {
+                status: jawaban.status,
+            })
+        } else {
+            Err(ditolak(jawaban.status, &jawaban.body))
+        }
     }
 
-    /// Mengambil satu perintah tertutup dari server, bila ada.
-    pub fn ambil_perintah(&mut self) -> Result<Option<Perintah>, GalatAgen> {
+    /// Mengirim pesan agen (snapshot atau ack) memakai sesi terautentikasi.
+    pub fn kirim_pesan(&mut self, pesan: &Pesan) -> Result<HasilKirim, GalatAgen> {
+        let bingkai = pesan.ke_bingkai().map_err(GalatAgen::Protokol)?;
+        self.kirim_bingkai_mentah(&bingkai)
+    }
+
+    /// Mengambil satu perintah tertutup beserta ID pesannya dari server, bila
+    /// ada. Perintah asing ditolak sebelum dikembalikan.
+    pub fn ambil_perintah_dengan_id(&mut self) -> Result<Option<PerintahServer>, GalatAgen> {
         let agent_id = self.agent_id.clone().ok_or(GalatAgen::SesiBelumAda)?;
         let sesi = self.sesi.clone().ok_or(GalatAgen::SesiBelumAda)?;
         let id_agen = agent_id.ke_hex();
@@ -480,6 +542,20 @@ impl KlienAgen {
         if jawaban.status != 200 {
             return Err(ditolak(jawaban.status, &jawaban.body));
         }
-        perintah_dari_bingkai_server(true, &jawaban.body).map(Some)
+        pesan_perintah_dari_bingkai_server(true, &jawaban.body).map(Some)
+    }
+
+    /// Mengambil satu perintah tertutup beserta ID pesannya dari server.
+    pub fn ambil_perintah_penuh(&mut self) -> Result<Option<(IdPesan, Perintah)>, GalatAgen> {
+        Ok(self
+            .ambil_perintah_dengan_id()?
+            .map(|server| (server.id, server.perintah)))
+    }
+
+    /// Mengambil satu perintah tertutup dari server, bila ada.
+    pub fn ambil_perintah(&mut self) -> Result<Option<Perintah>, GalatAgen> {
+        Ok(self
+            .ambil_perintah_dengan_id()?
+            .map(|server| server.perintah))
     }
 }

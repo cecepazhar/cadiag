@@ -272,6 +272,27 @@ fn perintah_tertutup_tanpa_teks_path_atau_url() -> Hasil {
     assert!(Perintah::set_interval(29).is_err());
     assert!(Perintah::set_interval(3601).is_err());
     assert_eq!(Perintah::set_interval(60)?.nama(), "SetInterval");
+    for perintah in [
+        Perintah::RescanAll,
+        Perintah::SmartRefresh,
+        Perintah::CpuTestShort,
+        Perintah::RamTestQuick,
+    ] {
+        assert!(perintah.periksa_batas().is_ok());
+    }
+    assert!(Perintah::SetInterval { detik: 60 }.periksa_batas().is_ok());
+    assert!(Perintah::SetInterval { detik: 30 }.periksa_batas().is_ok());
+    assert!(
+        Perintah::SetInterval { detik: 3600 }
+            .periksa_batas()
+            .is_ok()
+    );
+    for detik in [0_u32, 29, 3601, u32::MAX] {
+        assert!(
+            Perintah::SetInterval { detik }.periksa_batas().is_err(),
+            "SetInterval {detik} harus ditolak batas protokol"
+        );
+    }
     assert!(matches!(
         tolak_bingkai(&bingkai_json(
             r#"{"protocol":1,"id":"p1","message":{"type":"command","command":["RescanAll"]}}"#,

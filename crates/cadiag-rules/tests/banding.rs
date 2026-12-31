@@ -3,7 +3,7 @@
 
 use std::error::Error;
 
-use cadiag_model::Snapshot;
+use cadiag_model::{Reason, Section, Snapshot, Timestamp};
 use cadiag_rules::{Bahasa, JenisPerubahan, bandingkan_snapshot, jenis_jalur};
 
 type Galat = Box<dyn Error>;
@@ -118,6 +118,37 @@ fn penggantian_ram_dan_disk_terdeteksi_tepat() -> Hasil {
     assert_eq!(aus.jenis, JenisPerubahan::Keausan);
     assert_eq!(aus.sebelum.as_deref(), Some("10.0"));
     assert_eq!(aus.sesudah.as_deref(), Some("14.5"));
+    Ok(())
+}
+
+#[test]
+fn bagian_tidak_terbaca_tidak_dianggap_dicabut() -> Hasil {
+    let sebelum = muat(SEBELUM)?;
+    let mut rusak = sebelum.clone();
+    rusak.taken_at = Timestamp::new("2026-12-30T09:00:00Z")?;
+    rusak.sections.ram = Some(Section::unavailable(Reason::dari_teks(
+        "gagal baca sementara",
+    )));
+    rusak.sections.storage = Some(Section::unavailable(Reason::dari_teks(
+        "gagal baca sementara",
+    )));
+
+    let perbandingan = bandingkan_snapshot(&sebelum, &rusak)?;
+    assert!(
+        perbandingan.sama(),
+        "bagian unavailable tidak boleh menjadi perubahan atau pencabutan: {:?}",
+        perbandingan.perubahan
+    );
+    assert_eq!(perbandingan.perubahan.len(), 0);
+
+    let mut pulih = sebelum.clone();
+    pulih.taken_at = Timestamp::new("2026-12-30T10:00:00Z")?;
+    let setelah_pulih = bandingkan_snapshot(&rusak, &pulih)?;
+    assert!(
+        setelah_pulih.sama(),
+        "pemulihan bagian unavailable tidak boleh menjadi perubahan palsu: {:?}",
+        setelah_pulih.perubahan
+    );
     Ok(())
 }
 

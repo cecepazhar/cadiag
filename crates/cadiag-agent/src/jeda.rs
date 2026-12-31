@@ -34,6 +34,15 @@ impl JedaSambung {
     }
 }
 
+/// Satu bita acak dari sumber acak sistem (untuk jitter jeda sambung).
+pub fn acak_u8() -> u8 {
+    let mut bita = [0_u8; 1];
+    match getrandom::getrandom(&mut bita) {
+        Ok(()) => bita.into_iter().next().unwrap_or(0),
+        Err(_) => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

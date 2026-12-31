@@ -423,6 +423,160 @@ export const STRINGS = {
     id: 'Pratinjau dihentikan; tidak ada gambar yang disimpan',
     en: 'Preview stopped; no image was saved',
   },
+
+  tabInspection: { id: 'Inspeksi terpandu', en: 'Guided inspection' },
+  inspectionTitle: { id: 'Inspeksi terpandu', en: 'Guided inspection' },
+  inspectionSubtitle: {
+    id: 'Alur cepat berurutan di bawah 5 menit. Tiap langkah boleh dilewati dengan alasan, dan inspeksi bisa dilanjutkan setelah aplikasi ditutup.',
+    en: 'A quick ordered flow under 5 minutes. Every step can be skipped with a reason, and the inspection resumes after the app is closed.',
+  },
+  inspectionProgress: { id: 'Langkah', en: 'Step' },
+  inspectionFinished: { id: 'Ringkasan akhir', en: 'Final summary' },
+  inspectionStepList: { id: 'Daftar langkah', en: 'Steps' },
+  inspectionCurrent: { id: 'Langkah aktif', en: 'Current step' },
+  inspectionRunningAuto: { id: 'Menjalankan otomatis…', en: 'Running automatically…' },
+  inspectionStressRunning: {
+    id: 'Menjalankan stres CPU singkat (10 detik)… henti otomatis pada batas suhu.',
+    en: 'Running a short CPU stress (10 seconds)… stops automatically at the temperature limit.',
+  },
+  inspectionNoAdapter: {
+    id: 'Langkah otomatis ini hanya tersedia di aplikasi desktop. Lewati bila tidak dijalankan di desktop.',
+    en: 'This automatic step is only available in the desktop app. Skip it when not running in the desktop.',
+  },
+  inspectionSkipReason: { id: 'Alasan dilewati', en: 'Skip reason' },
+  inspectionSkip: { id: 'Lewati', en: 'Skip' },
+  inspectionNext: { id: 'Lanjut', en: 'Next' },
+  inspectionPrev: { id: 'Sebelumnya', en: 'Previous' },
+  inspectionRetry: { id: 'Ulangi', en: 'Run again' },
+  inspectionMarkPass: { id: 'Tandai lulus', en: 'Mark passed' },
+  inspectionMarkFail: { id: 'Tandai gagal', en: 'Mark failed' },
+  inspectionManualNote: {
+    id: 'Hasil langkah ini adalah penilaian Anda setelah menjalankan tes di atas; tidak ada hasil yang dikarang.',
+    en: 'The result of this step is your own rating after running the test above; no result is invented.',
+  },
+  inspectionScreenNote: {
+    id: 'Buka tes layar penuh, periksa semua pola, lalu kembali ke sini dan tandai hasilnya. Progres inspeksi tetap tersimpan.',
+    en: 'Open the fullscreen screen test, inspect all patterns, then come back here and mark the result. Inspection progress is kept.',
+  },
+  inspectionOpenScreenTest: { id: 'Buka tes layar', en: 'Open screen test' },
+
+  inspectionStatusPending: { id: 'belum', en: 'not started' },
+  inspectionStatusRunning: { id: 'berjalan', en: 'in progress' },
+  inspectionStatusPass: { id: 'lulus', en: 'passed' },
+  inspectionStatusFail: { id: 'gagal', en: 'failed' },
+  inspectionStatusSkipped: { id: 'dilewati', en: 'skipped' },
+
+  inspectionReasonUser: { id: 'dilewati oleh pengguna', en: 'skipped by the user' },
+  inspectionReasonNoDevice: { id: 'perangkat tidak ada', en: 'device not present' },
+  inspectionReasonUnsupported: { id: 'perangkat tidak didukung', en: 'device not supported' },
+  inspectionReasonNoTime: { id: 'tidak sempat dalam alur cepat', en: 'no time in the quick flow' },
+
+  inspectionStepRingkasan: { id: 'Ringkasan sistem & penilaian', en: 'System summary & assessment' },
+  inspectionDescRingkasan: {
+    id: 'Fotret snapshot nyata dan baca penilaian kesehatan dari aturan tetap.',
+    en: 'Take a real snapshot and read the health assessment from the fixed rules.',
+  },
+  inspectionStepLayar: { id: 'Tes layar', en: 'Screen test' },
+  inspectionDescLayar: {
+    id: 'Pola warna solid, gradasi, kebocoran cahaya, dan gerak di layar penuh.',
+    en: 'Solid colours, gradients, backlight bleed, and motion in fullscreen.',
+  },
+  inspectionStepAudio: { id: 'Tes audio', en: 'Audio test' },
+  inspectionDescAudio: {
+    id: 'Nada kiri/kanan, sapuan nada, dan level mikrofon di memori.',
+    en: 'Left/right tones, tone sweep, and microphone level in memory.',
+  },
+  inspectionStepKeyboard: { id: 'Tes keyboard', en: 'Keyboard test' },
+  inspectionDescKeyboard: {
+    id: 'Tekan tombol dan periksa sorotan papan ketik layar.',
+    en: 'Press keys and check the on-screen keyboard highlight.',
+  },
+  inspectionStepTouchpad: { id: 'Tes touchpad', en: 'Touchpad test' },
+  inspectionDescTouchpad: {
+    id: 'Gerak, klik kiri/kanan, gulir, dan multi-sentuh atau cubit.',
+    en: 'Movement, left/right click, scroll, and multi-touch or pinch.',
+  },
+  inspectionStepKamera: { id: 'Tes kamera', en: 'Camera test' },
+  inspectionDescKamera: {
+    id: 'Pratinjau kamera di memori lewat izin yang dijelaskan lebih dulu.',
+    en: 'In-memory camera preview behind a permission explained first.',
+  },
+  inspectionStepStres: { id: 'Stres CPU singkat (10 detik)', en: 'Short CPU stress (10 seconds)' },
+  inspectionDescStres: {
+    id: 'Beban CPU aman 10 detik; henti otomatis pada 95 °C atau 5 °C di bawah batas CPU.',
+    en: 'Safe CPU load for 10 seconds; auto-stops at 95 °C or 5 °C below the CPU limit.',
+  },
+
+  inspectionNoteSnapshotOk: { id: 'Snapshot dan penilaian terbaca.', en: 'Snapshot and assessment read.' },
+  inspectionNoteSnapshotFail: { id: 'Snapshot gagal dibaca.', en: 'Snapshot failed to read.' },
+  inspectionNoteStressPass: {
+    id: 'Stres selesai tanpa throttling.',
+    en: 'Stress finished without throttling.',
+  },
+  inspectionNoteStressThrottling: {
+    id: 'Throttling termal tercatat selama stres.',
+    en: 'Thermal throttling was recorded during stress.',
+  },
+  inspectionNoteStressTemp: {
+    id: 'Tes berhenti karena mencapai batas suhu.',
+    en: 'The test stopped after reaching the temperature limit.',
+  },
+  inspectionNoteStressSensor: {
+    id: 'Sensor suhu hilang saat tes berjalan.',
+    en: 'The temperature sensor disappeared during the test.',
+  },
+  inspectionNoteStressCancelled: { id: 'Tes stres dibatalkan.', en: 'The stress test was cancelled.' },
+  inspectionNoteStressUnknown: {
+    id: 'Sebab berhenti stres tidak dikenal.',
+    en: 'Unknown stress stop cause.',
+  },
+
+  inspectionRating: { id: 'Nilai kesehatan', en: 'Health rating' },
+  inspectionFindings: { id: 'Temuan', en: 'Findings' },
+  inspectionGaps: { id: 'Data belum bisa dinilai', en: 'Data not yet assessable' },
+  inspectionRatingSkipped: {
+    id: 'Penilaian kesehatan tidak ditampilkan karena langkah ringkasan dilewati.',
+    en: 'Health assessment is not shown because the summary step was skipped.',
+  },
+
+  inspectionSummaryTitle: { id: 'Ringkasan hasil inspeksi', en: 'Inspection result summary' },
+  inspectionCountPass: { id: 'Lulus', en: 'Passed' },
+  inspectionCountFail: { id: 'Gagal', en: 'Failed' },
+  inspectionCountSkipped: { id: 'Dilewati', en: 'Skipped' },
+  inspectionCountPending: { id: 'Belum', en: 'Not started' },
+  inspectionVerdictPass: {
+    id: 'Semua langkah lulus. Inspeksi dinyatakan sehat.',
+    en: 'All steps passed. The inspection is rated healthy.',
+  },
+  inspectionVerdictFail: {
+    id: 'Ada langkah yang gagal. Periksa temuan pada langkah tersebut.',
+    en: 'At least one step failed. Review the finding on that step.',
+  },
+  inspectionVerdictIncomplete: {
+    id: 'Ada langkah yang dilewati. Bagian yang dilewati tidak dihitung sehat.',
+    en: 'Some steps were skipped. Skipped parts are not counted as healthy.',
+  },
+  inspectionVerdictPending: {
+    id: 'Inspeksi belum selesai. Langkah yang dilewati tidak dihitung sehat.',
+    en: 'The inspection is not complete yet. Skipped steps are not counted as healthy.',
+  },
+  inspectionSkippedNotHealthy: {
+    id: 'Dilewati tidak dihitung sehat; hanya semua langkah lulus yang dinyatakan sehat.',
+    en: 'Skipped is not counted as healthy; only all steps passing is rated healthy.',
+  },
+  inspectionReset: { id: 'Mulai ulang inspeksi', en: 'Restart inspection' },
+  inspectionCause: { id: 'Sebab berhenti', en: 'Stop cause' },
+  inspectionCauseTime: { id: 'waktu habis', en: 'time elapsed' },
+  inspectionCauseTemp: { id: 'batas suhu', en: 'temperature limit' },
+  inspectionCauseSensor: { id: 'sensor suhu hilang', en: 'temperature sensor lost' },
+  inspectionCauseCancelled: { id: 'dibatalkan', en: 'cancelled' },
+  inspectionCauseUnknown: { id: 'tidak dikenal', en: 'unknown' },
+  inspectionDuration: { id: 'Durasi', en: 'Duration' },
+  inspectionMaxTemp: { id: 'Suhu tertinggi', en: 'Max temperature' },
+  inspectionAvgFreq: { id: 'Frekuensi rata-rata', en: 'Average frequency' },
+  inspectionThrottling: { id: 'Throttling', en: 'Throttling' },
+  inspectionSamples: { id: 'Sampel', en: 'Samples' },
+  inspectionThreads: { id: 'Thread beban', en: 'Load threads' },
 } as const satisfies Record<string, TextPair>;
 
 export type TextKey = keyof typeof STRINGS;

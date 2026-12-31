@@ -132,3 +132,35 @@ test('tidak ada data tiruan di layar desktop', () => {
     assert.doesNotMatch(text, /Contoh CPU|ContohVendor|mock|dummy|fixture/i);
   }
 });
+
+test('inspeksi terpandu tersambung ke rute desktop, penyimpanan, dan perintah stres_cpu', () => {
+  const page = read(join(desktop, 'src/routes/+page.svelte'));
+  assert.match(page, /goto\('\/inspeksi'\)/);
+  assert.match(page, /tabInspection/);
+
+  const route = read(join(desktop, 'src/routes/inspeksi/+page.svelte'));
+  assert.match(route, /<GuidedInspection/);
+  assert.match(route, /<TitleBar/);
+  assert.match(route, /loadSnapshot=\{desktop \? fetchSnapshot : undefined\}/);
+  assert.match(route, /runStress=\{desktop \? stresCpu : undefined\}/);
+  assert.match(route, /loadState=\{muatKeadaan\}/);
+  assert.match(route, /saveState=\{simpanKeadaan\}/);
+  assert.match(route, /clearState=\{hapusKeadaan\}/);
+  assert.match(route, /goto\('\/tes-layar'\)/);
+  assert.match(route, /localStorage\.setItem\(STORAGE_KEY/);
+  assert.doesNotMatch(route, /machine_id|serial|localStorage\.setItem\([^)]*machine/i);
+
+  const client = read(join(desktop, 'src/lib/desktop.ts'));
+  assert.match(client, /invoke<HasilStresJs>\('stres_cpu'\)/);
+  const libRs = read(join(desktop, 'src-tauri/src/lib.rs'));
+  assert.match(libRs, /generate_handler!\[[\s\S]*stres::stres_cpu[\s\S]*\]/);
+  const stres = read(join(desktop, 'src-tauri/src/stres.rs'));
+  assert.match(stres, /pub const DURASI_DETIK: u64 = 10;/);
+  assert.match(stres, /jalankan_stres\(SumberSistem::baru\(\)/);
+  assert.match(stres, /spawn_blocking\(jalankan_singkat\)/);
+
+  const inspection = read(join(root, 'packages/ui/src/lib/inspection.ts'));
+  assert.match(inspection, /export const DAFTAR_LANGKAH/);
+  assert.match(inspection, /export function lewatiLangkah/);
+  assert.match(inspection, /sehat = lengkap && lulus === total/);
+});

@@ -45,11 +45,24 @@ const BAGIAN: [&str; 11] = [
     "crash",
 ];
 
-const PERINTAH_BELUM_TERSEDIA: [&[&str]; 3] = [
-    &["agent", "enroll"],
-    &["agent", "status"],
-    &["agent", "run"],
-];
+const AGEN_BELUM_TERDAFTAR: [&[&str]; 2] = [&["agent", "status"], &["agent", "run"]];
+
+fn folder_sementara(nama: &str) -> Result<String, Galat> {
+    let folder = std::env::temp_dir().join(format!(
+        "cadiag-cli-uji-{nama}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&folder)?;
+    Ok(folder.to_string_lossy().into_owned())
+}
+
+fn hapus_folder(folder: &str) {
+    let _ = std::fs::remove_dir_all(folder);
+}
 
 const PERINTAH_PRO: [&[&str]; 7] = [
     &["report"],
@@ -315,38 +328,56 @@ fn perintah_pro_keluar_4_dan_menyebut_lisensi() -> Result<(), Galat> {
 }
 
 #[test]
-fn perintah_belum_tersedia_keluar_10_dan_json() -> Result<(), Galat> {
-    for perintah in PERINTAH_BELUM_TERSEDIA {
+fn perintah_agen_belum_terdaftar_keluar_10_dan_json() -> Result<(), Galat> {
+    let folder = folder_sementara("belum")?;
+    for perintah in AGEN_BELUM_TERDAFTAR {
+        let (nama, sub) = match perintah {
+            [a, b] => (*a, *b),
+            _ => return Err("entri perintah agen uji harus dua kata".into()),
+        };
         let mut args = perintah.to_vec();
-        args.push("--json");
+        args.extend(["--data-dir", folder.as_str(), "--json"]);
         let hasil = jalankan(&args)?;
         assert_eq!(hasil.kode, Some(10), "{perintah:?} harus keluar 10");
         let nilai = nilai_json(&hasil)?;
         assert_eq!(nilai.get("exit_code").and_then(|v| v.as_u64()), Some(10));
-        let nama = perintah.join(" ");
-        assert_eq!(
-            nilai.get("command").and_then(|v| v.as_str()),
-            Some(nama.as_str())
-        );
         assert_eq!(
             nilai
                 .get("error")
                 .and_then(|v| v.get("code"))
                 .and_then(|v| v.as_str()),
-            Some("belum_tersedia")
+            Some("belum_terdaftar")
         );
 
-        let manusia = jalankan(perintah)?;
+        let manusia = jalankan(&[nama, sub, "--data-dir", folder.as_str(), "--lang", "id"])?;
         assert_eq!(manusia.kode, Some(10));
         assert!(manusia.out.is_empty());
         assert!(
-            manusia.err.contains("not available")
-                || manusia.err.contains("not connected")
-                || manusia.err.contains("not in this CORE build"),
+            manusia.err.contains("belum terdaftar"),
             "{perintah:?}: {}",
             manusia.err
         );
     }
+
+    // Token pendaftaran rusak ditolak jujur sebelum menyentuh jaringan.
+    let enroll = jalankan(&[
+        "--json",
+        "agent",
+        "enroll",
+        "bukan-token",
+        "--data-dir",
+        folder.as_str(),
+    ])?;
+    assert_eq!(enroll.kode, Some(10));
+    let nilai = nilai_json(&enroll)?;
+    assert_eq!(
+        nilai
+            .get("error")
+            .and_then(|v| v.get("code"))
+            .and_then(|v| v.as_str()),
+        Some("token_tidak_sah")
+    );
+    hapus_folder(&folder);
     Ok(())
 }
 
@@ -1262,8 +1293,16 @@ fn bantuan_subperintah_baru_dua_bahasa() -> Result<(), Galat> {
 }
 
 #[test]
-fn agent_jujur_belum_ada_dan_tui_json_offscreen() -> Result<(), Galat> {
-    let agen = jalankan(&["agent", "run", "--json"])?;
+fn agent_jujur_belum_terdaftar_dan_tui_json_offscreen() -> Result<(), Galat> {
+    let folder = folder_sementara("run")?;
+    let agen = jalankan(&[
+        "agent",
+        "run",
+        "--once",
+        "--json",
+        "--data-dir",
+        folder.as_str(),
+    ])?;
     assert_eq!(agen.kode, Some(10));
     let nilai_agen = nilai_json(&agen)?;
     assert_eq!(
@@ -1271,8 +1310,9 @@ fn agent_jujur_belum_ada_dan_tui_json_offscreen() -> Result<(), Galat> {
             .get("error")
             .and_then(|v| v.get("code"))
             .and_then(|v| v.as_str()),
-        Some("belum_tersedia")
+        Some("belum_terdaftar")
     );
+    hapus_folder(&folder);
 
     let tui = jalankan(&[
         "tui", "--json", "--width", "80", "--height", "24", "--lang", "id",

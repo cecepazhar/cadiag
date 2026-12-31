@@ -6,8 +6,8 @@
 //! `ai`, `license`, `agent enroll|status|run`, `tui`, dan `doctor`.
 //!
 //! Sejak CD-023 semua perintah Free berjalan; perintah paket Pro berhenti
-//! dengan kode 4 (butuh lisensi), dan `tui`/`agent` yang runtime-nya belum
-//! ada berhenti dengan kode 10 beserta alasan yang jujur.
+//! dengan kode 4 (butuh lisensi). Sejak CD-039 `agent enroll|status|run`
+//! tersambung ke crate `cadiag-agent` (FR-31); `tui` berjalan sejak CD-024.
 
 use cadiag_rules::{Bahasa, Teks};
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -385,19 +385,54 @@ pub fn bangun(bahasa: Bahasa) -> Command {
         .about(teks(bahasa, "Perintah agen", "Agent commands"))
         .subcommand_required(true)
         .arg_required_else_help(true)
-        .subcommand(daun(
-            "enroll",
-            "Daftarkan agen dengan token sekali pakai",
-            "Register the agent with a one-time token",
-            bahasa,
-        ))
+        .arg(
+            Arg::new("data-dir")
+                .long("data-dir")
+                .global(true)
+                .value_name("FOLDER")
+                .help(teks(
+                    bahasa,
+                    "Folder data agen (bawaan: folder data sistem)",
+                    "Agent data folder (default: system data folder)",
+                )),
+        )
+        .subcommand(
+            Command::new("enroll")
+                .about(teks(
+                    bahasa,
+                    "Daftarkan agen dengan token sekali pakai",
+                    "Register the agent with a one-time token",
+                ))
+                .arg(
+                    Arg::new("token")
+                        .value_name("TOKEN")
+                        .required(true)
+                        .help(teks(
+                            bahasa,
+                            "Token pendaftaran sekali pakai dari server",
+                            "One-time enrolment token from the server",
+                        )),
+                ),
+        )
         .subcommand(daun("status", "Status agen", "Agent status", bahasa))
-        .subcommand(daun(
-            "run",
-            "Jalankan agen di mode konsol",
-            "Run the agent in console mode",
-            bahasa,
-        ));
+        .subcommand(
+            Command::new("run")
+                .about(teks(
+                    bahasa,
+                    "Jalankan agen di mode konsol",
+                    "Run the agent in console mode",
+                ))
+                .arg(
+                    Arg::new("once")
+                        .long("once")
+                        .action(ArgAction::SetTrue)
+                        .help(teks(
+                            bahasa,
+                            "Satu siklus lalu keluar (untuk uji/otomasi)",
+                            "Run one cycle then exit (for tests/automation)",
+                        )),
+                ),
+        );
     cmd = cmd.subcommand(agen);
 
     let tui = Command::new("tui")
@@ -566,7 +601,11 @@ mod tests {
             vec!["tui"],
             vec!["doctor"],
         ] {
-            let perintah = urai(&daftar);
+            let mut argumen_uji = daftar.clone();
+            if daftar == ["agent", "enroll"] {
+                argumen_uji.push("token-uji");
+            }
+            let perintah = urai(&argumen_uji);
             assert!(perintah.is_some(), "perintah {daftar:?} tidak dikenali");
             let perintah = perintah.unwrap_or(Perintah::Doctor);
             let nama = perintah.nama();

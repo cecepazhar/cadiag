@@ -6,7 +6,8 @@
 //! yang menampilkan bagian mana yang bisa dan tidak bisa dibaca. Tahap 3
 //! (CD-023) melengkapi perintah Free: data, `storage`, `test cpu|audio`,
 //! `inspect`, `license`, dan pesan jujur untuk `agent` yang runtime-nya belum
-//! ada. Tahap 3 (CD-024) menghidupkan `tui` dengan CATUI (FR-52).
+//! ada. Tahap 3 (CD-024) menghidupkan `tui` dengan CATUI (FR-52); CD-039
+//! menyambungkan `agent enroll|status|run` ke crate `cadiag-agent` (FR-31).
 //!
 //! ```text
 //! cadiag doctor            bagian terbaca atau tidak, dengan alasannya
@@ -20,6 +21,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agen;
 pub mod bagian;
 pub mod bahasa;
 pub mod dokter;

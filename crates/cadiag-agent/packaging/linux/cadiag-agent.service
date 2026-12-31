@@ -1,0 +1,46 @@
+[Unit]
+Description=CADiag agent (read-only hardware diagnostics)
+Documentation=https://github.com/cecepazhar/cadiag
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Dedicated unprivileged system user created by install-service.sh.
+User=cadiag-agent
+Group=cadiag-agent
+ExecStart=/usr/bin/cadiag agent run
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=15s
+# Files created by the agent (key, config, queue) stay private to the service.
+UMask=0077
+
+# Least privilege: no capabilities, read-only system, private temp; the agent
+# may only write its own state folder under /var/lib/cadiag/agent.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/cadiag/agent
+PrivateTmp=yes
+PrivateDevices=no
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

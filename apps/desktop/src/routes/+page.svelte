@@ -129,6 +129,11 @@
     >
       {t(locale, 'tabTests')}
     </Button>
+    <span class="inline-flex" data-testid="nav-inspeksi">
+      <Button variant="ghost" size="sm" onclick={() => void goto('/inspeksi')}>
+        {t(locale, 'tabInspection')}
+      </Button>
+    </span>
   </nav>
 
   <main class="min-h-0 flex-1">

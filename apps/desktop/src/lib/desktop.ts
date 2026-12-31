@@ -4,6 +4,7 @@ import type {
   DiagnosticResult,
   HasilAudioJs,
   HasilSensorLangsung,
+  HasilStresJs,
   KetersediaanAudio,
   LayarMonitor,
   PermintaanAudio,
@@ -97,4 +98,14 @@ export async function screenStatus(): Promise<{
   scale_factor: number;
 }> {
   return invoke('screen_status');
+}
+
+/** Jalankan stres CPU singkat 10 detik di perintah Rust `stres_cpu`. */
+export async function stresCpu(): Promise<HasilStresJs> {
+  if (!isTauri()) {
+    const galat = new Error('hanya tersedia di aplikasi desktop');
+    galat.name = 'NotSupportedError';
+    throw galat;
+  }
+  return invoke<HasilStresJs>('stres_cpu');
 }

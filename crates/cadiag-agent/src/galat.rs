@@ -5,6 +5,8 @@ use std::fmt;
 
 use cadiag_proto::Galat as GalatProtokol;
 
+use crate::keamanan::GalatKeamanan;
+
 /// Alasan operasi agen gagal.
 #[derive(Debug)]
 pub enum GalatAgen {
@@ -22,6 +24,8 @@ pub enum GalatAgen {
     Token(String),
     /// Bingkai atau pesan protokol ditolak.
     Protokol(GalatProtokol),
+    /// Perintah ditolak batas keselamatan agen (FR-37).
+    Keamanan(GalatKeamanan),
     /// Server menolak permintaan dengan kode HTTP tertentu.
     Ditolak {
         /// Kode status HTTP.
@@ -33,6 +37,8 @@ pub enum GalatAgen {
     },
     /// Perintah atau pesan server datang sebelum sesi terautentikasi.
     SesiBelumAda,
+    /// Folder data belum berisi konfigurasi dan kunci agen.
+    BelumTerdaftar,
     /// Data internal agen tidak sah, misalnya bingkai antrean terlalu besar.
     Data(String),
 }
@@ -48,6 +54,7 @@ impl GalatAgen {
             Self::Http(e) => format!("jawaban HTTP server tidak sah: {e}"),
             Self::Token(e) => format!("token pendaftaran tidak sah: {e}"),
             Self::Protokol(g) => g.pesan_id(),
+            Self::Keamanan(g) => g.pesan_id(),
             Self::Ditolak {
                 status,
                 pesan_id,
@@ -55,6 +62,10 @@ impl GalatAgen {
             } => format!("server menolak (HTTP {status}): {pesan_id} / {pesan_en}"),
             Self::SesiBelumAda => {
                 "belum ada sesi agen yang terautentikasi; tantangan belum ditandatangani"
+                    .to_string()
+            }
+            Self::BelumTerdaftar => {
+                "agen belum terdaftar di folder data; jalankan `cadiag agent enroll <token>` lebih dulu"
                     .to_string()
             }
             Self::Data(e) => format!("data agen tidak sah: {e}"),
@@ -71,6 +82,7 @@ impl GalatAgen {
             Self::Http(e) => format!("invalid server HTTP response: {e}"),
             Self::Token(e) => format!("invalid enrolment token: {e}"),
             Self::Protokol(g) => g.pesan_en(),
+            Self::Keamanan(g) => g.pesan_en(),
             Self::Ditolak {
                 status,
                 pesan_id,
@@ -78,6 +90,10 @@ impl GalatAgen {
             } => format!("server rejected (HTTP {status}): {pesan_en} / {pesan_id}"),
             Self::SesiBelumAda => {
                 "no authenticated agent session yet; challenge has not been signed".to_string()
+            }
+            Self::BelumTerdaftar => {
+                "agent is not enrolled in the data folder; run `cadiag agent enroll <token>` first"
+                    .to_string()
             }
             Self::Data(e) => format!("invalid agent data: {e}"),
         }

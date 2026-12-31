@@ -30,6 +30,14 @@ impl IdentitasAgen {
         }
     }
 
+    /// Benih kunci privat 32 bita untuk disimpan di berkas terlindungi.
+    ///
+    /// Pemanggil wajib menyimpan benih ini hanya di berkas yang dapat dibaca
+    /// administrator dan akun service agen (03 bagian 4).
+    pub fn ke_benih(&self) -> [u8; 32] {
+        self.kunci.to_bytes()
+    }
+
     /// Kunci publik 32 bita untuk pesan `enroll`.
     pub fn kunci_publik(&self) -> KunciPublik {
         KunciPublik::dari_bytes(self.kunci.verifying_key().to_bytes())

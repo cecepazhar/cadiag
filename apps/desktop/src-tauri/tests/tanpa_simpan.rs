@@ -31,6 +31,28 @@ fn audio_desktop_tanpa_tulis_disk_dan_tanpa_unsafe() {
 }
 
 #[test]
+fn stres_desktop_tanpa_tulis_disk_dan_tanpa_unsafe() {
+    let stres = include_str!("../src/stres.rs");
+    for token in [
+        "std::fs",
+        "fs::",
+        "File::",
+        "OpenOptions",
+        "write_all",
+        "unsafe ",
+        "unsafe{",
+    ] {
+        assert!(
+            !stres.contains(token),
+            "stres.rs memuat {token:?}; stres tidak boleh menulis disk dan tidak boleh ada unsafe"
+        );
+    }
+    assert!(stres.contains("jalankan_stres"));
+    assert!(stres.contains("DURASI_DETIK"));
+    assert!(LIB.contains("stres::stres_cpu"));
+}
+
+#[test]
 fn perintah_terdaftar_terbatas_dan_izin_webview_tertutup() {
     assert!(LIB.contains("fn snapshot()"));
     assert!(LIB.contains("audio::audio_ketersediaan"));

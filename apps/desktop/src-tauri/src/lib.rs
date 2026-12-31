@@ -13,6 +13,7 @@
 mod audio;
 mod layar;
 mod machine;
+mod stres;
 mod waktu;
 
 use cadiag_engine::{Engine, Sampul};
@@ -158,7 +159,8 @@ pub fn run() {
             layar::screen_windowed,
             layar::screen_status,
             audio::audio_ketersediaan,
-            audio::audio_jalankan
+            audio::audio_jalankan,
+            stres::stres_cpu
         ])
         .run(tauri::generate_context!());
     if let Err(e) = hasil {

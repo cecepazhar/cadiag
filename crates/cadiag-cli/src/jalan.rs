@@ -19,6 +19,7 @@ use cadiag_probe::adalah_admin;
 use cadiag_rules::{Bahasa, Teks};
 use clap::error::ErrorKind;
 
+use crate::agen;
 use crate::bagian;
 use crate::bahasa;
 use crate::dokter;
@@ -26,7 +27,7 @@ use crate::inspeksi;
 use crate::keluaran;
 use crate::kode::KodeKeluar;
 use crate::lain;
-use crate::perintah::{self, Paket, Perintah, Tes};
+use crate::perintah::{self, Agen, Paket, Perintah, Tes};
 use crate::tui::{LEBAR_BAKU, OpsiTui, TINGGI_BAKU};
 use crate::uji::{self, ModeAudio, OpsiTesAudio};
 
@@ -113,7 +114,24 @@ where
         }
         Perintah::Inspect => inspeksi::jalankan_inspeksi(bahasa, json, out, err),
         Perintah::License => lain::jalankan_lisensi(bahasa, json, out, err),
-        Perintah::Agent(aksi) => lain::jalankan_agen(aksi, bahasa, json, out, err),
+        Perintah::Agent(aksi) => {
+            let cocok_agen = sub_perintah(&cocok, &["agent", aksi.nama()]);
+            let data_dir = agen::folder_data(cocok_agen);
+            match aksi {
+                Agen::Enroll => {
+                    let token = cocok_agen
+                        .and_then(|m| m.get_one::<String>("token"))
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    agen::jalankan_enroll(token, data_dir, bahasa, json, out, err)
+                }
+                Agen::Status => agen::jalankan_status(data_dir, bahasa, json, out, err),
+                Agen::Run => {
+                    let sekali = cocok_agen.map(|m| m.get_flag("once")).unwrap_or(false);
+                    agen::jalankan_run(data_dir, sekali, bahasa, json, out, err)
+                }
+            }
+        }
         Perintah::Tui => {
             let opsi = sub_perintah(&cocok, &["tui"]).map_or(
                 OpsiTui {
@@ -414,11 +432,48 @@ mod tests {
     }
 
     #[test]
-    fn agent_belum_tersedia_dan_tui_bantuan_jujur() {
-        let (kode, out, err) = jalan(&["--lang", "en", "agent", "status"]);
+    fn agent_belum_terdaftar_jujur_dan_tui_bantuan_jujur() {
+        let folder = std::env::temp_dir().join(format!(
+            "cadiag-cli-agen-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let folder_teks = folder.to_string_lossy().into_owned();
+        let (kode, out, err) = jalan(&[
+            "--lang",
+            "en",
+            "--json",
+            "agent",
+            "status",
+            "--data-dir",
+            folder_teks.as_str(),
+        ]);
+        assert_eq!(kode, KodeKeluar::GalatProgram);
+        assert!(err.is_empty(), "{err}");
+        let nilai: serde_json::Value =
+            serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+        assert_eq!(
+            nilai
+                .get("error")
+                .and_then(|v| v.get("code"))
+                .and_then(|v| v.as_str()),
+            Some("belum_terdaftar")
+        );
+        let (kode, out, err) = jalan(&[
+            "--lang",
+            "id",
+            "agent",
+            "run",
+            "--once",
+            "--data-dir",
+            folder_teks.as_str(),
+        ]);
         assert_eq!(kode, KodeKeluar::GalatProgram);
         assert!(out.is_empty());
-        assert!(err.contains("cadiag-agent"), "{err}");
+        assert!(err.contains("belum terdaftar"), "{err}");
 
         let (kode, out, err) = jalan(&["--lang", "id", "tui", "--help"]);
         assert_eq!(kode, KodeKeluar::Sehat);

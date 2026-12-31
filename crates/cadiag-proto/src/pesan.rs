@@ -313,13 +313,28 @@ impl Perintah {
 
     /// Membentuk `SetInterval` dengan memeriksa batas interval.
     pub fn set_interval(detik: u32) -> Result<Self, Galat> {
-        if !(INTERVAL_DETIK_MIN..=INTERVAL_DETIK_MAKS).contains(&detik) {
-            return Err(nilai_salah(
-                "message.seconds",
-                format!("harus {INTERVAL_DETIK_MIN} sampai {INTERVAL_DETIK_MAKS} detik"),
-            ));
+        let perintah = Perintah::SetInterval { detik };
+        perintah.periksa_batas()?;
+        Ok(perintah)
+    }
+
+    /// Memeriksa parameter perintah terhadap batas protokol.
+    ///
+    /// Saat ini hanya `SetInterval` yang membawa parameter (`seconds` 30 sampai
+    /// 3600 detik). Varian perintah lain tidak membawa parameter apa pun;
+    /// variasi yang dibuat langsung lewat enum tetap ditolak di sini.
+    pub fn periksa_batas(&self) -> Result<(), Galat> {
+        match self {
+            Perintah::SetInterval { detik }
+                if !(INTERVAL_DETIK_MIN..=INTERVAL_DETIK_MAKS).contains(detik) =>
+            {
+                Err(nilai_salah(
+                    "message.seconds",
+                    format!("harus {INTERVAL_DETIK_MIN} sampai {INTERVAL_DETIK_MAKS} detik"),
+                ))
+            }
+            _ => Ok(()),
         }
-        Ok(Perintah::SetInterval { detik })
     }
 }
 
@@ -519,15 +534,10 @@ fn tulis_isi(keluaran: &mut String, isi: &IsiPesan) -> Result<(), Galat> {
             keluaran.push('}');
         }
         IsiPesan::Perintah(perintah) => {
+            perintah.periksa_batas()?;
             keluaran.push_str("{\"type\":\"command\",\"command\":");
             tulis_teks(keluaran, perintah.nama());
             if let Perintah::SetInterval { detik } = perintah {
-                if !(INTERVAL_DETIK_MIN..=INTERVAL_DETIK_MAKS).contains(detik) {
-                    return Err(nilai_salah(
-                        "message.seconds",
-                        format!("harus {INTERVAL_DETIK_MIN} sampai {INTERVAL_DETIK_MAKS} detik"),
-                    ));
-                }
                 keluaran.push_str(",\"seconds\":");
                 keluaran.push_str(&detik.to_string());
             }
@@ -721,13 +731,7 @@ fn uraikan_perintah(peta: &BTreeMap<String, Simpul>) -> Result<Perintah, Galat> 
         "SetInterval" => {
             periksa_kunci(peta, "message", &["type", "command", "seconds"])?;
             let detik = bulat_u32(ambil(peta, "message", "seconds")?, "message.seconds")?;
-            if !(INTERVAL_DETIK_MIN..=INTERVAL_DETIK_MAKS).contains(&detik) {
-                return Err(nilai_salah(
-                    "message.seconds",
-                    format!("harus {INTERVAL_DETIK_MIN} sampai {INTERVAL_DETIK_MAKS} detik"),
-                ));
-            }
-            Ok(Perintah::SetInterval { detik })
+            Perintah::set_interval(detik)
         }
         lain => Err(Galat::PerintahTidakDikenal {
             perintah: potong_teks(lain),
