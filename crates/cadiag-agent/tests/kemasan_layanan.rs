@@ -18,6 +18,25 @@ fn baca(relatif: &str) -> String {
     }
 }
 
+fn tanpa_komentar(teks: &str) -> String {
+    let mut hasil = String::with_capacity(teks.len());
+    let mut sisa = teks;
+    while let Some(pos) = sisa.find("<!--") {
+        if let Some(sebelum) = sisa.get(..pos) {
+            hasil.push_str(sebelum);
+        }
+        match sisa.get(pos..).and_then(|s| s.find("-->")) {
+            Some(akhir) => match sisa.get(pos + akhir + 3..) {
+                Some(sesudah) => sisa = sesudah,
+                None => return hasil,
+            },
+            None => return hasil,
+        }
+    }
+    hasil.push_str(sisa);
+    hasil
+}
+
 #[test]
 fn skrip_windows_valid_dan_hak_minimum() {
     let install = baca("windows/install-service.ps1");
@@ -155,11 +174,76 @@ fn skrip_linux_valid_dan_tanpa_prompt() {
 }
 
 #[test]
+fn definisi_msi_agen_senyap_dan_hak_minimum() {
+    let wxs = baca("windows/cadiag-agent.wxs");
+    let skrip = baca("windows/build-msi.ps1");
+    for wajib in [
+        "InstallScope=\"perMachine\"",
+        "Platform=\"x64\"",
+        "Name=\"CADiagAgent\"",
+        "Arguments=\"agent run\"",
+        "Type=\"ownProcess\"",
+        "Start=\"auto\"",
+        "Account=\"LocalService\"",
+        "Start=\"install\"",
+        "Stop=\"both\"",
+        "Remove=\"uninstall\"",
+        "Name=\"cadiag.exe\"",
+        "Source=\"$(var.CadiagExe)\"",
+        "Administrators",
+        "LocalService",
+        "GenericAll=\"yes\"",
+        "CommonAppDataFolder",
+        "AgentDataFolder",
+        "<!--",
+        "-->",
+    ] {
+        assert!(wxs.contains(wajib), "cadiag-agent.wxs tanpa {wajib}");
+    }
+    for terlarang in [
+        "WinRing0",
+        "driver",
+        "Unsafe",
+        "unsafe",
+        "CustomAction",
+        "msiexec",
+    ] {
+        assert!(
+            !tanpa_komentar(&wxs).contains(terlarang),
+            "cadiag-agent.wxs tidak boleh memuat {terlarang}"
+        );
+    }
+    for wajib in [
+        "candle.exe",
+        "light.exe",
+        "WixUtilExtension",
+        "-arch x64",
+        "cadiag-agent-0.1.0-x64.msi",
+        "msiexec",
+        "/qn",
+    ] {
+        assert!(skrip.contains(wajib), "build-msi.ps1 tanpa {wajib}");
+    }
+    assert!(
+        !skrip.contains("Start-Process")
+            && !skrip.contains("& msiexec")
+            && !skrip.contains("Invoke-Expression"),
+        "build-msi.ps1 tidak boleh menjalankan pemasangan"
+    );
+    assert!(
+        !skrip.contains("Invoke-WebRequest") && !skrip.contains("curl"),
+        "build-msi.ps1 tidak boleh mengunduh WiX"
+    );
+}
+
+#[test]
 fn berkas_paket_tanpa_jalur_atau_identitas_pemilik() {
     for nama in [
         "README.md",
         "windows/install-service.ps1",
         "windows/uninstall-service.ps1",
+        "windows/cadiag-agent.wxs",
+        "windows/build-msi.ps1",
         "linux/cadiag-agent.service",
         "linux/install-service.sh",
         "linux/uninstall-service.sh",

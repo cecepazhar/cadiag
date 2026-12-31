@@ -123,6 +123,8 @@ uji, atau PC pengembang. Teks dua bahasa ada di berkas skrip dan README paket.
 |---|---|
 | `packaging/windows/install-service.ps1` | Pasang service Windows `CADiagAgent` (`"<cadiag.exe>" agent run`), akun `NT AUTHORITY\LocalService`, folder data `%ProgramData%\CADiag\agent` hanya dapat diakses Administrators dan LocalService, restart-saat-gagal, senyap |
 | `packaging/windows/uninstall-service.ps1` | Hentikan dan hapus service; data dipertahankan kecuali `-RemoveData` |
+| `packaging/windows/cadiag-agent.wxs` | Definisi MSI senyap agen (WiX v3, `perMachine`, x64): `cadiag.exe` ke `%ProgramFiles%\CADiag\Agent`, service `CADiagAgent` (`Arguments="agent run"`, akun `LocalService`, otomatis, mulai saat pasang), folder data `%ProgramData%\CADiag\agent` dengan ACL Administrators + LocalService |
+| `packaging/windows/build-msi.ps1` | Bangun `cadiag-agent-0.1.0-x64.msi` dengan `candle.exe`/`light.exe` (WiX v3.14) dari folder alat yang diberikan; tidak memasang atau mengunduh apa pun |
 | `packaging/linux/cadiag-agent.service` | Unit systemd: `User=cadiag-agent`, `Group=cadiag-agent`, `ExecStart=/usr/bin/cadiag agent run`, `NoNewPrivileges=yes`, `CapabilityBoundingSet=` kosong, `ProtectSystem=strict`, `ProtectHome=yes`, `ReadWritePaths=/var/lib/cadiag/agent`, `PrivateTmp=yes`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `SystemCallFilter=@system-service`, `UMask=0077` |
 | `packaging/linux/install-service.sh`, `uninstall-service.sh` | Buat pengguna sistem `cadiag-agent`, folder data `/var/lib/cadiag/agent` (0700, kunci/konfigurasi 0600), pasang unit, `systemctl enable --now`; copot dengan opsi `--purge` |
 | `packaging/README.md` | Penjelasan pemasangan, akun, dan hak minimum |
@@ -1018,6 +1020,32 @@ cargo run -p cadiag-bindings -- --check packages/ui/src/lib/bindings
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
+
+## Paket Windows (CD-051)
+
+FR-55: tiga paket Windows, semuanya **belum bertanda tangan** (tanpa sertifikat
+penandatanganan kode; Windows SmartScreen dapat menampilkan peringatan). Tidak
+ada driver atau WinRing0 di dalam paket mana pun, dan build tidak memasang
+service di PC pembangun.
+
+| Paket | Isi | Perintah bangun |
+|---|---|---|
+| NSIS desktop | `CADiag_0.1.0_x64-setup.exe` dari `apps/desktop` (Tauri v2 bundler, `nsis`; mode `currentUser`, pemilih bahasa Inggris/Indonesia) | `pnpm install && pnpm --filter @cadiag/desktop run tauri build --bundles nsis` |
+| MSI agen senyap | `cadiag-agent-0.1.0-x64.msi` dari `crates/cadiag-agent/packaging/windows/cadiag-agent.wxs`: `cadiag.exe` + service `CADiagAgent` (`agent run`, `LocalService`) + folder data dengan ACL | `.\build-msi.ps1 -BinaryPath <cadiag.exe> -WixToolsDir <WiX v3 bin>` |
+| Zip CLI | `cadiag-0.1.0-windows-x64.zip`: `cadiag.exe` (CLI + agen konsol), skrip pasang/copot service Windows, `LICENSE`, `BACA-SAYA.txt` dua bahasa | `cargo build --release -p cadiag-cli --bin cadiag`, lalu arsipkan |
+
+- Biner rilis: `CARGO_TARGET_DIR` diarahkan ke folder target bersama; bundler
+  Tauri memakai NSIS dan WiX yang diunduh ke cache pengguna
+  (`%LOCALAPPDATA%\tauri`), bukan dipasang ke sistem.
+- Teks installer: NSIS memakai bahasa Indonesia bawaan NSIS; pesan khusus
+  Tauri yang belum diterjemahkan tetap jatuh ke bahasa Inggris.
+- NSIS memakai mode unduh WebView2 bawaan Tauri: bila WebView2 belum ada di
+  PC target, installer memerlukannya dari jaringan; Windows 11 sudah
+  menyertakannya.
+- MSI: `msiexec /i cadiag-agent-0.1.0-x64.msi /qn` (pemilik, elevated);
+  berbeda dari `install-service.ps1`, MSI tidak memasang aksi pemulihan
+  `sc.exe failure` dan tidak menghapus data saat dicopot.
+- Pemasangan dan pengujian nyata di PC target adalah langkah pemilik.
 
 ## Tes layar penuh (CD-027)
 
