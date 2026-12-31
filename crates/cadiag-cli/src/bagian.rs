@@ -14,10 +14,11 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use cadiag_model::{Battery, Board, Cpu, Gpu, Os, Ports, Ram, Reason, Section};
+use cadiag_model::{Battery, Board, Cpu, Gpu, Os, Ports, Ram, Reason, Section, Software};
 use cadiag_probe::{
     BATAS_BAKU, Bagian, DataBagian, HasilProbe, Konteks, Probe, ProbeBaterai, ProbeCpu, ProbeGpu,
-    ProbeOs, ProbePapan, ProbePorts, ProbeRam, SebabGagal, adalah_admin, jalankan_semua,
+    ProbeOs, ProbePapan, ProbePorts, ProbeRam, ProbeSoftware, SebabGagal, adalah_admin,
+    jalankan_semua,
 };
 use cadiag_rules::Bahasa;
 
@@ -99,6 +100,13 @@ fn ke_baterai(hasil: &[HasilProbe]) -> Section<Battery> {
 fn ke_ports(hasil: &[HasilProbe]) -> Section<Ports> {
     ekstrak(hasil, Bagian::Ports, |d| match d {
         DataBagian::Ports(p) => Some(p),
+        _ => None,
+    })
+}
+
+fn ke_software(hasil: &[HasilProbe]) -> Section<Software> {
+    ekstrak(hasil, Bagian::Software, |d| match d {
+        DataBagian::Software(s) => Some(s),
         _ => None,
     })
 }
@@ -270,6 +278,28 @@ pub fn jalankan_port(
         ))
     };
     keluarkan(kode_hasil(&hasil, &[Bagian::Ports]), teks, out, err)
+}
+
+/// Menjalankan `cadiag software`.
+pub fn jalankan_software(
+    bahasa: Bahasa,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    let hasil = jalankan_probe(vec![Arc::new(ProbeSoftware)]);
+    let bagian = ke_software(&hasil);
+    let teks = if json {
+        keluaran::bagian_json("software", &bagian, VERSI, bahasa)
+    } else {
+        Ok(manusia_bagian(
+            &bagian,
+            "software",
+            tampilan::software_manusia,
+            bahasa,
+        ))
+    };
+    keluarkan(kode_hasil(&hasil, &[Bagian::Software]), teks, out, err)
 }
 
 /// Menjalankan `cadiag summary`: CPU, RAM, board/BIOS, GPU, dan OS.

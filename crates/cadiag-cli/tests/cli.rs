@@ -45,10 +45,9 @@ const BAGIAN: [&str; 11] = [
     "crash",
 ];
 
-const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 11] = [
+const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 10] = [
     &["storage"],
     &["sensors"],
-    &["software"],
     &["test", "cpu"],
     &["test", "audio"],
     &["inspect"],
@@ -227,6 +226,13 @@ fn doctor_json_terurai_dan_lengkap() -> Result<(), Galat> {
             .and_then(|v| v.as_str()),
         Some("ok"),
         "ports harus terbaca sejak CD-010"
+    );
+    assert_eq!(
+        cari("software")
+            .and_then(|e| e.get("status"))
+            .and_then(|v| v.as_str()),
+        Some("ok"),
+        "software harus terbaca sejak CD-014"
     );
     assert_eq!(
         cari("storage")
@@ -750,6 +756,103 @@ fn ports_manusia_mengikuti_bahasa() -> Result<(), Galat> {
     assert!(en.out.contains("Current link speed:"));
     assert!(en.out.contains("Maximum link speed:"));
     assert!(en.out.contains("Bluetooth"));
+    Ok(())
+}
+
+#[test]
+fn software_json_terurai_dan_berisi_data_nyata() -> Result<(), Galat> {
+    let hasil = jalankan(&["software", "--json", "--lang", "en"])?;
+    assert_eq!(
+        hasil.kode,
+        Some(0),
+        "software harus terbaca: {:?}",
+        hasil.err
+    );
+    assert!(hasil.err.is_empty());
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.section/1")
+    );
+    assert_eq!(
+        nilai.get("section").and_then(|v| v.as_str()),
+        Some("software")
+    );
+    assert_eq!(nilai.get("status").and_then(|v| v.as_str()), Some("ok"));
+    let data = nilai.get("data").ok_or("data software tidak ada")?;
+    for medan in ["installed", "drivers", "pending_updates"] {
+        assert!(data.get(medan).is_some(), "{medan} harus ada");
+    }
+
+    let aplikasi = data
+        .pointer("/installed/value")
+        .and_then(|v| v.as_array())
+        .ok_or("installed harus berupa daftar")?;
+    assert!(
+        aplikasi.len() > 1,
+        "aplikasi terpasang harus terbaca, dapat {}",
+        aplikasi.len()
+    );
+    for satu in aplikasi {
+        assert!(
+            satu.pointer("/name/value")
+                .and_then(|v| v.as_str())
+                .is_some(),
+            "setiap aplikasi harus punya nama"
+        );
+        let versi = satu.get("version");
+        let pembuat = satu.get("publisher");
+        for medan in [versi, pembuat] {
+            let v = medan.ok_or("medan aplikasi tidak ada")?;
+            assert!(
+                v.get("value").is_some() || v.get("reason").is_some(),
+                "versi/pembuat harus berisi nilai atau alasan"
+            );
+        }
+    }
+
+    let driver = data
+        .pointer("/drivers/value")
+        .and_then(|v| v.as_array())
+        .ok_or("drivers harus berupa daftar")?;
+    assert!(!driver.is_empty(), "driver harus terbaca");
+    assert!(
+        driver.iter().any(|d| d
+            .pointer("/version/value")
+            .and_then(|v| v.as_str())
+            .is_some()),
+        "satu driver harus punya versi"
+    );
+
+    // Kunci produk tidak boleh pernah muncul di keluaran.
+    for terlarang in [
+        "ProductKey",
+        "DigitalProductId",
+        "product key",
+        "Win32_Product",
+    ] {
+        assert!(
+            !hasil.out.contains(terlarang),
+            "keluaran memuat {terlarang}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn software_manusia_mengikuti_bahasa() -> Result<(), Galat> {
+    let id = jalankan(&["--lang", "id", "software"])?;
+    assert_eq!(id.kode, Some(0), "software id: {:?}", id.err);
+    assert!(id.out.contains("Aplikasi terpasang ("));
+    assert!(id.out.contains("Driver ("));
+    assert!(id.out.contains("Update tertunda"));
+    assert!(id.out.contains("| versi: "));
+    let en = jalankan(&["--lang", "en", "software"])?;
+    assert_eq!(en.kode, Some(0), "software en: {:?}", en.err);
+    assert!(en.out.contains("Installed applications ("));
+    assert!(en.out.contains("Drivers ("));
+    assert!(en.out.contains("Pending updates"));
+    assert!(en.out.contains("| version: "));
     Ok(())
 }
 

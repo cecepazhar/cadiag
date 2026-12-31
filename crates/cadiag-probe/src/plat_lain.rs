@@ -2,12 +2,13 @@
 //!
 //! Semua fungsi mengembalikan alasan yang jelas; tidak ada nilai karangan.
 
-use cadiag_model::{GpuAdapter, Os, Reason, Value};
+use cadiag_model::{GpuAdapter, Os, PendingUpdate, Reason, Value};
 
 use crate::baterai::MentahBaterai;
 use crate::gpu::MentahEdid;
 use crate::nilai::alasan;
 use crate::ports::{MentahJaringan, MentahPci, MentahUsb};
+use crate::software::{MentahAplikasi, MentahEntri};
 
 /// Sumber total RAM (tidak ada di platform ini).
 pub const SUMBER_MEMORI_TOTAL: &str = "platform belum didukung";
@@ -67,4 +68,19 @@ pub fn pci() -> Result<Vec<MentahPci>, Reason> {
 /// Bluetooth tidak tersedia di platform ini.
 pub fn bluetooth() -> Result<Vec<String>, Reason> {
     Err(alasan("port dan perangkat belum didukung di platform ini"))
+}
+
+/// Aplikasi terpasang tidak tersedia di platform ini.
+pub fn aplikasi_terpasang() -> Result<Vec<MentahAplikasi>, Reason> {
+    Err(alasan("software belum didukung di platform ini"))
+}
+
+/// Driver tidak tersedia di platform ini.
+pub fn driver_terpasang() -> Result<Vec<MentahEntri>, Reason> {
+    Err(alasan("software belum didukung di platform ini"))
+}
+
+/// Update tertunda tidak tersedia di platform ini.
+pub fn update_tertunda() -> Result<Vec<PendingUpdate>, Reason> {
+    Err(alasan("software belum didukung di platform ini"))
 }

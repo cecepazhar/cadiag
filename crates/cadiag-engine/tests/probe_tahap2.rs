@@ -156,6 +156,38 @@ fn engine_mengisi_bagian_ports_tanpa_hak_admin() -> Result<(), Galat> {
 
 #[cfg(windows)]
 #[test]
+fn engine_mengisi_bagian_software_tanpa_hak_admin() -> Result<(), Galat> {
+    use cadiag_probe::ProbeSoftware;
+
+    let hasil = Engine::baru()
+        .dengan_admin(false)
+        .dengan_probe(ProbeSoftware)
+        .jalankan(&sampul()?)?;
+
+    let software = hasil
+        .snapshot
+        .sections
+        .software
+        .as_ref()
+        .ok_or("bagian software tidak ada")?;
+    assert!(
+        software.is_ready(),
+        "software harus terbaca tanpa hak administrator"
+    );
+    let data = software.data().ok_or("data software tidak ada")?;
+    let aplikasi = data.installed.value().cloned().unwrap_or_default();
+    assert!(!aplikasi.is_empty(), "aplikasi terpasang harus terbaca");
+    assert!(
+        aplikasi.iter().any(|a| a.name.value().is_some()),
+        "setiap aplikasi harus punya nama"
+    );
+    let driver = data.drivers.value().cloned().unwrap_or_default();
+    assert!(!driver.is_empty(), "driver harus terbaca");
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
 fn engine_mengisi_bagian_gpu_tanpa_hak_admin() -> Result<(), Galat> {
     use cadiag_probe::ProbeGpu;
 

@@ -73,9 +73,9 @@ Controller dan SMART/Health log. Serial, UUID, MAC, IP, dan nama PC diganti
 dengan nilai sintetis yang sama panjang; checksum EDID dihitung ulang. `scrub`
 gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/`.
 
-## Sumber data tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai/daya, port/perangkat, OS
+## Sumber data tahap 2: CPU, RAM, board/BIOS, GPU/monitor, baterai/daya, port/perangkat, software, OS
 
-`crates/cadiag-probe` membaca tujuh bagian dari data nyata:
+`crates/cadiag-probe` membaca delapan bagian dari data nyata:
 
 | Bagian | Sumber | Mutu |
 |---|---|---|
@@ -85,6 +85,7 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
 | `gpu` | Windows: DXGI `EnumAdapters1`/`GetDesc1` + registry kelas Display (`ProviderName`, `DriverVersion`); Linux: sysfs DRM `/sys/class/drm/card*`. Monitor: EDID dari registry `Enum\DISPLAY\*\*\Device Parameters` (enumerasi SetupAPI) atau `/sys/class/drm/*/edid` | `dilaporkan` |
 | `battery` | Windows: `IOCTL_BATTERY_QUERY_TAG` / `_INFORMATION` / `_STATUS` pada perangkat kelas Battery (SetupAPI); Linux: `/sys/class/power_supply/*` bertipe `Battery` | `dilaporkan`; keausan `perkiraan` (turunan) |
 | `ports` | Windows: `GetIfTable2` + registry kelas Net (`Speed & Duplex`), enumerasi SetupAPI (`PCI`, `USB`, kelas Bluetooth), `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX`, `DEVPKEY_PciDevice_CurrentLinkSpeed`/`MaxLinkSpeed`; Linux: `/sys/class/net`, `/sys/bus/usb/devices`, `/sys/bus/pci/devices`, `/sys/class/bluetooth` | `dilaporkan` |
+| `software` | Windows: registry `Uninstall` 64-bit, 32-bit (`WOW6432Node`), dan `HKCU`; driver dari registry `Control\Class`; update tertunda dari penanda restart Windows Update/CBS. Linux: `/var/lib/dpkg/status`, `rpmdb.sqlite` (RPM), `/proc/modules` | `dilaporkan` |
 | `os` | Windows: registry `CurrentVersion` + `RtlGetVersion`; Linux: `/etc/os-release` + `/proc/sys/kernel/osrelease` | `dilaporkan` |
 
 - Parser SMBIOS dan pembaca CPUID ditulis sendiri di `smbios.rs` dan `cpuid.rs`
@@ -165,7 +166,30 @@ gagal bila masih ada pengenal asli. Fixture tersedia di `fixtures/pc-2026-12-30/
   dan `/sys/class/bluetooth`. Kecepatan tautan jaringan dari `speed`; kecepatan
   maksimum dan nama perangkat PCI tidak ada di sysfs sehingga `tidak tersedia`
   dengan alasan.
-- Di Windows ketujuh probe berjalan tanpa hak administrator. Di Linux probe RAM
+- Software (Windows): daftar aplikasi dari registry `Uninstall` 64-bit
+  (`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`), 32-bit
+  (`SOFTWARE\WOW6432Node\...\Uninstall`), dan per pengguna
+  (`HKCU\...\Uninstall`). Yang dibaca hanya `DisplayName`, `DisplayVersion`,
+  `Publisher`, `SystemComponent`, `ReleaseType`, dan `ParentKeyName`. Entri
+  tanpa nama, komponen sistem (`SystemComponent` = 1), update/hotfix, dan
+  entri anak (`ParentKeyName`) disaring. `Win32_Product` tidak pernah dipakai
+  karena dapat memicu perbaikan MSI, dan kunci produk tidak pernah dibaca.
+  Driver dari registry `SYSTEM\CurrentControlSet\Control\Class`: tiap subkunci
+  bernomor (`0000`, `0001`, …) yang punya `DriverDesc` menjadi satu entri
+  (`DriverDesc`, `DriverVersion`, `ProviderName`). Update tertunda hanya
+  penanda restart yang bisa dibaca luring: `WindowsUpdate\Auto Update\RebootRequired`
+  dan `Component Based Servicing\RebootPending`; daftar kosong berarti tidak
+  ada penanda, bukan gagal.
+- Software (Linux): dpkg dari `/var/lib/dpkg/status` (hanya baris
+  `Status: install ok installed`; `Maintainer` dipisah dari alamat surel);
+  RPM dari `rpmdb.sqlite` (`/usr/lib/sysimage/rpm/` lalu `/var/lib/rpm/`)
+  dengan pembaca SQLite dan kepala RPM sendiri di `rpmdb.rs` (tanpa
+  dependensi, tanpa `unsafe`), nama paket, versi-rilis, dan vendor. Driver
+  berupa modul kernel dari `/proc/modules` dengan versi dari
+  `/sys/module/<nama>/version` bila ada. Linux tidak menyimpan daftar update
+  tertunda yang bisa dibaca luring, jadi medan itu `tidak tersedia` dengan
+  alasan.
+- Di Windows kedelapan probe berjalan tanpa hak administrator. Di Linux probe RAM
   dan board butuh hak administrator karena berkas DMI di sysfs hanya bisa
   dibaca root.
 - Slot memori yang dilaporkan hanya modul terpasang (Size ≠ 0).
@@ -351,7 +375,8 @@ diberikan pemanggil lewat `Sampul`.
 `summary` (CPU, RAM, board/BIOS, OS). Sejak CD-008 ditambah `gpu` (adaptor
 grafis dan monitor) dan `summary` ikut memuat bagian `gpu`. Sejak CD-009
 ditambah `battery` (baterai dan daya). Sejak CD-010 ditambah `ports` (jaringan,
-USB, PCI, Bluetooth).
+USB, PCI, Bluetooth). Sejak CD-014 ditambah `software` (aplikasi, driver,
+update tertunda).
 
 ```sh
 cargo run -p cadiag-cli -- doctor
@@ -359,6 +384,7 @@ cargo run -p cadiag-cli -- cpu --json
 cargo run -p cadiag-cli -- gpu --lang id
 cargo run -p cadiag-cli -- battery --json
 cargo run -p cadiag-cli -- ports --lang id
+cargo run -p cadiag-cli -- software --lang id
 cargo run -p cadiag-cli -- --lang en summary
 ```
 
@@ -368,7 +394,7 @@ cargo run -p cadiag-cli -- --lang en summary
   keluarannya tabel; dengan `--json` skemanya `cadiag.doctor/1` (`sections`
   berisi `name`, `status`, `reason`; `summary` berisi `readable`,
   `unavailable`).
-- **`cpu`**, **`ram`**, **`gpu`**, **`battery`**, **`ports`** keluar sebagai
+- **`cpu`**, **`ram`**, **`gpu`**, **`battery`**, **`ports`**, **`software`** keluar sebagai
   satu bagian: `cadiag.section/1` dengan `section`, `status`
   (`ok`/`unavailable`), lalu `data` atau `reason`. Bentuk `data` sama dengan
   isi bagian snapshot.

@@ -20,6 +20,10 @@
 //! enumerasi SetupAPI, `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX`, dan
 //! sysfs `/sys/class/net`, `/sys/bus/usb`, `/sys/bus/pci`).
 //!
+//! Tahap 2 (CD-014): bagian software ([`software`], registry `Uninstall`
+//! 64/32-bit dan HKCU, dpkg, RPM lewat [`rpmdb`], driver `Control\Class` atau
+//! modul kernel, dan penanda restart update).
+//!
 //! Aturan yang dijaga crate ini:
 //!
 //! - Batas waktu baku tiap bagian [`BATAS_BAKU`] = 5 detik.
@@ -62,13 +66,16 @@ pub mod ports;
 mod probe;
 mod probes;
 pub mod ram;
+pub mod rpmdb;
 pub mod sistem;
 pub mod smbios;
+pub mod software;
 mod tabel;
 
 pub use hak::adalah_admin;
 pub use jalankan::{BATAS_BAKU, Gagal, HasilProbe, SebabGagal, jalankan_semua};
 pub use probe::{Bagian, DataBagian, Konteks, Probe};
 pub use probes::{
-    ProbeBaterai, ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbePorts, ProbeRam, probe_tahap2,
+    ProbeBaterai, ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbePorts, ProbeRam, ProbeSoftware,
+    probe_tahap2,
 };

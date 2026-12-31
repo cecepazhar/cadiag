@@ -1,0 +1,46 @@
+Package: bash
+Status: install ok installed
+Priority: required
+Section: shells
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 5.1-6ubuntu1
+Description: GNU Bourne Again SHell
+ Bash is an sh-compatible command language interpreter.
+
+Package: coreutils
+Status: install ok installed
+Priority: required
+Section: utils
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Version: 8.32-4.1ubuntu1
+Description: GNU core utilities
+ This package contains the basic file, shell and text manipulation
+ utilities.
+
+Package: dihapus-config
+Status: deinstall ok config-files
+Maintainer: Seseorang <seseorang@example.com>
+Architecture: amd64
+Version: 1.0-1
+Description: paket yang sudah dihapus, sisa konfigurasi
+
+Package: setengah-terpasang
+Status: install ok half-configured
+Maintainer: Rusak <rusak@example.com>
+Architecture: amd64
+Version: 2.0-1
+Description: paket rusak, bukan terpasang penuh
+
+Package: tanpa-pembuat
+Status: install ok installed
+Architecture: amd64
+Version: 3.1-2
+Description: paket tanpa medan Maintainer
+
+Package: tanpa-versi
+Status: install ok installed
+Maintainer: Tanpa Versi <tv@example.com>
+Architecture: amd64
+Description: paket tanpa medan Version

@@ -19,6 +19,7 @@ use crate::ports::baca_ports;
 use crate::probe::{Bagian, DataBagian, Konteks, Probe};
 use crate::ram::baca_ram;
 use crate::sistem::baca_os;
+use crate::software::baca_software;
 
 /// Benar bila tabel SMBIOS di platform ini hanya bisa dibaca administrator.
 const SMBIOS_BUTUH_ADMIN: bool = cfg!(target_os = "linux");
@@ -150,6 +151,23 @@ impl Probe for ProbePorts {
     }
 }
 
+/// Probe bagian software (registry Uninstall/RPM/dpkg, driver, update tertunda).
+pub struct ProbeSoftware;
+
+impl Probe for ProbeSoftware {
+    fn bagian(&self) -> Bagian {
+        Bagian::Software
+    }
+
+    fn nama(&self) -> &'static str {
+        "software-terpasang"
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Software(baca_software()?))
+    }
+}
+
 /// Semua probe tahap 2, urut seperti bagian snapshot.
 pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
     vec![
@@ -159,6 +177,7 @@ pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
         Arc::new(ProbeGpu),
         Arc::new(ProbeBaterai),
         Arc::new(ProbePorts),
+        Arc::new(ProbeSoftware),
         Arc::new(ProbeOs),
     ]
 }

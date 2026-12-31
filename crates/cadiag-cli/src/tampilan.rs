@@ -8,7 +8,7 @@ use std::fmt;
 
 use cadiag_model::{
     Battery, Board, Cpu, Gpu, GpuAdapter, MemorySlot, Monitor, NetworkAdapter, Os, PciDevice,
-    Ports, Quality, Ram, Section, UsbDevice, Value,
+    Ports, Quality, Ram, Section, Software, SoftwareEntry, UsbDevice, Value,
 };
 use cadiag_probe::ports::dugaan_usb_lambat;
 use cadiag_rules::{Bahasa, Teks};
@@ -594,6 +594,80 @@ pub fn port_manusia(ports: &Ports, versi: &str, bahasa: Bahasa) -> String {
         }
         Value::Absent { reason } => t.push_str(&format!(
             "Bluetooth: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+    t
+}
+
+/// Satu entri aplikasi atau driver untuk `cadiag software`.
+fn software_entri_manusia(e: &SoftwareEntry, bahasa: Bahasa) -> String {
+    format!(
+        "  - {} | {}: {} | {}: {}\n",
+        ringkas(&e.name, bahasa),
+        l(bahasa, "versi", "version"),
+        ringkas(&e.version, bahasa),
+        l(bahasa, "pembuat", "publisher"),
+        ringkas(&e.publisher, bahasa)
+    )
+}
+
+/// Keluaran manusia untuk `cadiag software`: aplikasi, driver, update tertunda.
+pub fn software_manusia(software: &Software, versi: &str, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("CADiag {versi} - software\n"));
+
+    let judul = l(bahasa, "Aplikasi terpasang", "Installed applications");
+    match &software.installed {
+        Value::Present { value, .. } => {
+            t.push_str(&format!("{judul} ({}):\n", value.len()));
+            for e in value {
+                t.push_str(&software_entri_manusia(e, bahasa));
+            }
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "{judul}: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+
+    let judul = l(bahasa, "Driver", "Drivers");
+    match &software.drivers {
+        Value::Present { value, .. } => {
+            t.push_str(&format!("{judul} ({}):\n", value.len()));
+            for e in value {
+                t.push_str(&software_entri_manusia(e, bahasa));
+            }
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "{judul}: {}\n",
+            tidak_tersedia(reason.as_str(), bahasa)
+        )),
+    }
+
+    let judul = l(bahasa, "Update tertunda", "Pending updates");
+    match &software.pending_updates {
+        Value::Present { value, quality, .. } => {
+            if value.is_empty() {
+                t.push_str(&format!(
+                    "{judul}: {} ({})\n",
+                    l(bahasa, "tidak ada", "none"),
+                    mutu(*quality, bahasa)
+                ));
+            } else {
+                t.push_str(&format!("{judul} ({}):\n", value.len()));
+                for u in value {
+                    t.push_str(&format!(
+                        "  - {} | {}: {}\n",
+                        ringkas(&u.title, bahasa),
+                        l(bahasa, "jenis", "kind"),
+                        ringkas(&u.kind, bahasa)
+                    ));
+                }
+            }
+        }
+        Value::Absent { reason } => t.push_str(&format!(
+            "{judul}: {}\n",
             tidak_tersedia(reason.as_str(), bahasa)
         )),
     }

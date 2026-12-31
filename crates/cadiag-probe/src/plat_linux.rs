@@ -8,12 +8,13 @@
 
 use std::path::{Path, PathBuf};
 
-use cadiag_model::{GpuAdapter, Os, Reason, Value};
+use cadiag_model::{GpuAdapter, Os, PendingUpdate, Reason, Value};
 
 use crate::baterai::{MentahBaterai, sysfs};
 use crate::gpu::MentahEdid;
 use crate::nilai::{alasan, sumber};
 use crate::ports::{MentahJaringan, MentahPci, MentahUsb};
+use crate::software::{MentahAplikasi, MentahEntri};
 
 /// Berkas tabel struktur SMBIOS di sysfs (tanpa kepala).
 pub const BERKAS_DMI: &str = "/sys/firmware/dmi/tables/DMI";
@@ -304,6 +305,90 @@ pub fn pci() -> Result<Vec<MentahPci>, Reason> {
 /// Nama perangkat Bluetooth Linux dari `/sys/class/bluetooth`.
 pub fn bluetooth() -> Result<Vec<String>, Reason> {
     Ok(crate::ports::sysfs(Path::new(AKAR_SYSFS)).bluetooth)
+}
+
+// ---------------------------------------------------------------------------
+// Bagian software (CD-014): dpkg, RPM, modul kernel, update tertunda
+// ---------------------------------------------------------------------------
+
+/// Berkas status paket dpkg.
+pub const BERKAS_DPKG: &str = "/var/lib/dpkg/status";
+/// Kandidat berkas rpmdb berformat SQLite: Fedora 36+ lalu lokasi lama.
+pub const KANDIDAT_RPMDB: [&str; 2] = [
+    "/usr/lib/sysimage/rpm/rpmdb.sqlite",
+    "/var/lib/rpm/rpmdb.sqlite",
+];
+
+/// Aplikasi terpasang dari dpkg dan RPM; gagal hanya bila keduanya gagal.
+pub fn aplikasi_terpasang() -> Result<Vec<MentahAplikasi>, Reason> {
+    let dpkg = match std::fs::read_to_string(BERKAS_DPKG) {
+        Ok(teks) => Ok(crate::software::urai_dpkg(&teks)),
+        Err(e) => Err(alasan(format!("{BERKAS_DPKG} tidak terbaca: {e}"))),
+    };
+    let rpm = rpm_terpasang();
+    crate::software::gabung_dua(dpkg, rpm)
+}
+
+/// Paket dari berkas `rpmdb.sqlite` pertama yang terbaca.
+fn rpm_terpasang() -> Result<Vec<MentahAplikasi>, Reason> {
+    let mut galat: Option<Reason> = None;
+    for jalur in KANDIDAT_RPMDB {
+        let isi = match std::fs::read(jalur) {
+            Ok(isi) => isi,
+            Err(e) => {
+                if galat.is_none() {
+                    galat = Some(alasan(format!("{jalur} tidak terbaca: {e}")));
+                }
+                continue;
+            }
+        };
+        match crate::rpmdb::paket_dari_rpmdb(&isi) {
+            Ok(paket) => {
+                return Ok(paket
+                    .into_iter()
+                    .filter_map(crate::software::aplikasi_dari_entri)
+                    .collect());
+            }
+            Err(e) => {
+                if galat.is_none() {
+                    galat = Some(e);
+                }
+            }
+        }
+    }
+    Err(galat.unwrap_or_else(|| alasan("berkas rpmdb.sqlite tidak ditemukan")))
+}
+
+/// Driver Linux berupa modul kernel yang sedang dimuat.
+pub fn driver_terpasang() -> Result<Vec<MentahEntri>, Reason> {
+    let teks = std::fs::read_to_string("/proc/modules")
+        .map_err(|e| alasan(format!("/proc/modules tidak terbaca: {e}")))?;
+    let mut hasil = Vec::new();
+    for baris in teks.lines() {
+        let Some(nama) = baris.split_whitespace().next() else {
+            continue;
+        };
+        let versi = std::fs::read_to_string(format!("/sys/module/{nama}/version"))
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        hasil.push(MentahEntri {
+            nama: Some(nama.to_string()),
+            versi,
+            pembuat: None,
+        });
+    }
+    if hasil.is_empty() {
+        return Err(alasan("/proc/modules tidak memuat modul kernel"));
+    }
+    Ok(hasil)
+}
+
+/// Linux tidak menyimpan daftar update tertunda yang bisa dibaca luring.
+pub fn update_tertunda() -> Result<Vec<PendingUpdate>, Reason> {
+    Err(alasan(
+        "Linux tidak menyimpan daftar pembaruan tertunda yang bisa dibaca luring; v1 tidak menjalankan program luar",
+    ))
 }
 
 #[cfg(test)]

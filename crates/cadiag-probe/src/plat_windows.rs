@@ -10,7 +10,7 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use cadiag_model::{GpuAdapter, Os, Reason, Value};
+use cadiag_model::{GpuAdapter, Os, PendingUpdate, Reason, Value};
 
 use crate::baterai::{MentahBaterai, laju_dari_status};
 use crate::gpu::MentahEdid;
@@ -19,6 +19,7 @@ use crate::ports::{
     MentahJaringan, MentahPci, MentahUsb, id_pci, id_usb, kecepatan_maks_dari_label,
     kecepatan_usb_dari_kode, label_kecepatan_pcie,
 };
+use crate::software::{MentahAplikasi, MentahEntri, update_dari_tanda};
 
 type Hkey = usize;
 
@@ -34,6 +35,11 @@ const SUBKUNCI: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 const HKLM: Hkey = 0xFFFF_FFFF_8000_0002;
 #[cfg(not(target_pointer_width = "64"))]
 const HKLM: Hkey = 0x8000_0002;
+
+#[cfg(target_pointer_width = "64")]
+const HKCU: Hkey = 0xFFFF_FFFF_8000_0001;
+#[cfg(not(target_pointer_width = "64"))]
+const HKCU: Hkey = 0x8000_0001;
 
 /// Sumber total RAM.
 pub const SUMBER_MEMORI_TOTAL: &str = "GlobalMemoryStatusEx.ullTotalPhys";
@@ -204,15 +210,27 @@ fn lebar(teks: &str) -> Vec<u16> {
     teks.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Nilai registry apa adanya (jenis dan isinya) di bawah satu subkunci HKLM.
-fn reg_nilai_sub(subkunci: &str, nama: &str) -> Option<(u32, Vec<u8>)> {
+/// Membuka satu kunci registry di bawah akar `root`; `None` bila tidak ada.
+fn reg_buka(root: Hkey, subkunci: &str) -> Option<Hkey> {
     let sub = lebar(subkunci);
     let mut kunci: Hkey = 0;
     // SAFETY: `sub` berakhiran nol dan hidup selama panggilan; `kunci` milik kita.
-    let rc = unsafe { RegOpenKeyExW(HKLM, sub.as_ptr(), 0, KEY_READ, &mut kunci) };
-    if rc != 0 || kunci == 0 {
-        return None;
+    let rc = unsafe { RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_READ, &mut kunci) };
+    (rc == 0 && kunci != 0).then_some(kunci)
+}
+
+/// Menutup kunci registry yang dibuka [`reg_buka`].
+fn reg_tutup(kunci: Hkey) {
+    if kunci != 0 {
+        // SAFETY: `kunci` berasal dari `reg_buka` dan hanya ditutup sekali.
+        unsafe {
+            RegCloseKey(kunci);
+        }
     }
+}
+
+/// Nilai registry apa adanya (jenis dan isinya) dari kunci yang sudah dibuka.
+fn nilai_dari_kunci(kunci: Hkey, nama: &str) -> Option<(u32, Vec<u8>)> {
     let nama_lebar = lebar(nama);
     let mut jenis: u32 = 0;
     let mut panjang: u32 = 0;
@@ -228,10 +246,6 @@ fn reg_nilai_sub(subkunci: &str, nama: &str) -> Option<(u32, Vec<u8>)> {
         )
     };
     if rc != 0 || panjang == 0 || panjang > 65_536 {
-        // SAFETY: `kunci` dibuka di atas dan belum ditutup.
-        unsafe {
-            RegCloseKey(kunci);
-        }
         return None;
     }
     let mut isi = vec![0u8; panjang as usize];
@@ -246,10 +260,6 @@ fn reg_nilai_sub(subkunci: &str, nama: &str) -> Option<(u32, Vec<u8>)> {
             &mut panjang,
         )
     };
-    // SAFETY: `kunci` masih sah dan hanya ditutup sekali di sini.
-    unsafe {
-        RegCloseKey(kunci);
-    }
     if rc != 0 {
         return None;
     }
@@ -257,14 +267,26 @@ fn reg_nilai_sub(subkunci: &str, nama: &str) -> Option<(u32, Vec<u8>)> {
     Some((jenis, isi))
 }
 
+/// Nilai registry apa adanya di bawah satu subkunci pada akar `root`.
+fn nilai_pada(root: Hkey, subkunci: &str, nama: &str) -> Option<(u32, Vec<u8>)> {
+    let kunci = reg_buka(root, subkunci)?;
+    let hasil = nilai_dari_kunci(kunci, nama);
+    reg_tutup(kunci);
+    hasil
+}
+
+/// Nilai registry apa adanya (jenis dan isinya) di bawah satu subkunci HKLM.
+fn reg_nilai_sub(subkunci: &str, nama: &str) -> Option<(u32, Vec<u8>)> {
+    nilai_pada(HKLM, subkunci, nama)
+}
+
 /// Nilai registry apa adanya di bawah kunci `CurrentVersion`.
 fn reg_nilai(nama: &str) -> Option<(u32, Vec<u8>)> {
     reg_nilai_sub(SUBKUNCI, nama)
 }
 
-/// Nilai registry bertipe teks di bawah satu subkunci HKLM.
-fn reg_teks_sub(subkunci: &str, nama: &str) -> Option<String> {
-    let (jenis, isi) = reg_nilai_sub(subkunci, nama)?;
+/// Teks dari nilai registry bertipe `REG_SZ`/`REG_EXPAND_SZ`; kosong menjadi `None`.
+fn teks_dari_nilai((jenis, isi): (u32, Vec<u8>)) -> Option<String> {
     if jenis != REG_SZ && jenis != REG_EXPAND_SZ {
         return None;
     }
@@ -278,6 +300,20 @@ fn reg_teks_sub(subkunci: &str, nama: &str) -> Option<String> {
     (!teks.is_empty()).then_some(teks)
 }
 
+/// Bilangan DWORD dari nilai registry.
+fn dword_dari_nilai((jenis, isi): (u32, Vec<u8>)) -> Option<u32> {
+    if jenis != REG_DWORD {
+        return None;
+    }
+    let kotak: [u8; 4] = isi.get(..4)?.try_into().ok()?;
+    Some(u32::from_le_bytes(kotak))
+}
+
+/// Nilai registry bertipe teks di bawah satu subkunci HKLM.
+fn reg_teks_sub(subkunci: &str, nama: &str) -> Option<String> {
+    teks_dari_nilai(reg_nilai_sub(subkunci, nama)?)
+}
+
 /// Nilai registry bertipe teks di bawah kunci `CurrentVersion`.
 fn reg_teks(nama: &str) -> Option<String> {
     reg_teks_sub(SUBKUNCI, nama)
@@ -285,24 +321,11 @@ fn reg_teks(nama: &str) -> Option<String> {
 
 /// Nilai registry bertipe DWORD di bawah kunci `CurrentVersion`.
 fn reg_u32(nama: &str) -> Option<u32> {
-    let (jenis, isi) = reg_nilai(nama)?;
-    if jenis != REG_DWORD || isi.len() < 4 {
-        return None;
-    }
-    let mut kotak = [0u8; 4];
-    kotak.copy_from_slice(isi.get(..4)?);
-    Some(u32::from_le_bytes(kotak))
+    dword_dari_nilai(reg_nilai(nama)?)
 }
 
-/// Nama semua subkunci di bawah satu kunci HKLM, urut seperti registry.
-fn reg_subkunci(subkunci: &str) -> Vec<String> {
-    let sub = lebar(subkunci);
-    let mut kunci: Hkey = 0;
-    // SAFETY: `sub` berakhiran nol dan hidup selama panggilan; `kunci` milik kita.
-    let rc = unsafe { RegOpenKeyExW(HKLM, sub.as_ptr(), 0, KEY_READ, &mut kunci) };
-    if rc != 0 || kunci == 0 {
-        return Vec::new();
-    }
+/// Nama semua subkunci dari kunci yang sudah dibuka, urut seperti registry.
+fn subkunci_dari_kunci(kunci: Hkey) -> Vec<String> {
     let mut hasil = Vec::new();
     for indeks in 0..1024u32 {
         let mut nama = [0u16; 256];
@@ -327,11 +350,24 @@ fn reg_subkunci(subkunci: &str) -> Vec<String> {
         let ukuran = usize::try_from(panjang).unwrap_or(0).min(nama.len());
         hasil.push(String::from_utf16_lossy(nama.get(..ukuran).unwrap_or(&[])));
     }
-    // SAFETY: `kunci` dibuka di atas dan belum ditutup.
-    unsafe {
-        RegCloseKey(kunci);
-    }
     hasil
+}
+
+/// Nama semua subkunci di bawah satu subkunci pada akar `root`.
+fn reg_subkunci_pada(root: Hkey, subkunci: &str) -> Vec<String> {
+    match reg_buka(root, subkunci) {
+        Some(kunci) => {
+            let hasil = subkunci_dari_kunci(kunci);
+            reg_tutup(kunci);
+            hasil
+        }
+        None => Vec::new(),
+    }
+}
+
+/// Nama semua subkunci di bawah satu kunci HKLM, urut seperti registry.
+fn reg_subkunci(subkunci: &str) -> Vec<String> {
+    reg_subkunci_pada(HKLM, subkunci)
 }
 
 /// Nama pemasaran Windows; `ProductName` di Windows 11 masih tertulis
@@ -1699,13 +1735,7 @@ fn properti_u32(set: *mut c_void, data: *mut SpDevinfoData, kunci: &DevPropKey) 
 
 /// Nilai DWORD registry di bawah satu subkunci HKLM.
 fn reg_u32_sub(subkunci: &str, nama: &str) -> Option<u32> {
-    let (jenis, isi) = reg_nilai_sub(subkunci, nama)?;
-    if jenis != REG_DWORD {
-        return None;
-    }
-    let mut kotak = [0u8; 4];
-    kotak.copy_from_slice(isi.get(..4)?);
-    Some(u32::from_le_bytes(kotak))
+    dword_dari_nilai(reg_nilai_sub(subkunci, nama)?)
 }
 
 /// Prefix induk dan port dari ID instans perangkat USB, misalnya
@@ -2103,6 +2133,158 @@ pub fn bluetooth() -> Result<Vec<String>, Reason> {
         SetupDiDestroyDeviceInfoList(set);
     }
     Ok(hasil)
+}
+
+// ---------------------------------------------------------------------------
+// Bagian software: aplikasi terpasang, driver, dan update tertunda (CD-014)
+// ---------------------------------------------------------------------------
+
+/// Akar kunci `Uninstall` 64-bit.
+const AKAR_UNINSTALL: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+/// Akar kunci `Uninstall` 32-bit (WOW6432Node).
+const AKAR_UNINSTALL_32: &str =
+    "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+/// Akar kunci `Uninstall` per pengguna; `HKCU` tidak memakai WOW6432Node.
+const AKAR_UNINSTALL_PENGGUNA: &str = AKAR_UNINSTALL;
+/// Kunci kelas driver di registry.
+const KUNCI_KELAS_DRIVER: &str = "SYSTEM\\CurrentControlSet\\Control\\Class";
+/// Penanda Windows Update menunggu restart.
+const KUNCI_WU_REBOOT: &str =
+    "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired";
+/// Penanda CBS (komponen Windows) menunggu restart.
+const KUNCI_CBS_REBOOT: &str =
+    "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending";
+
+/// Benar bila kunci registry di bawah HKLM ada.
+fn reg_kunci_ada(subkunci: &str) -> bool {
+    match reg_buka(HKLM, subkunci) {
+        Some(kunci) => {
+            reg_tutup(kunci);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Semua entri bernama dari satu akar kunci `Uninstall` pada `root`.
+///
+/// Nilai yang dibaca hanya `DisplayName`, `DisplayVersion`, `Publisher`,
+/// `SystemComponent`, `ReleaseType`, dan `ParentKeyName`; kunci produk tidak
+/// pernah dibaca.
+fn aplikasi_dari_akar(root: Hkey, akar: &str) -> Result<Vec<MentahAplikasi>, Reason> {
+    let kunci_akar = reg_buka(root, akar)
+        .ok_or_else(|| alasan(format!("kunci registry {akar} tidak terbaca")))?;
+    let nama_sub = subkunci_dari_kunci(kunci_akar);
+    reg_tutup(kunci_akar);
+    let mut hasil = Vec::new();
+    for sub in nama_sub {
+        let jalur = format!("{akar}\\{sub}");
+        let Some(kunci) = reg_buka(root, &jalur) else {
+            continue;
+        };
+        let nama = nilai_dari_kunci(kunci, "DisplayName").and_then(teks_dari_nilai);
+        let versi = nilai_dari_kunci(kunci, "DisplayVersion").and_then(teks_dari_nilai);
+        let pembuat = nilai_dari_kunci(kunci, "Publisher").and_then(teks_dari_nilai);
+        let komponen = nilai_dari_kunci(kunci, "SystemComponent")
+            .and_then(dword_dari_nilai)
+            .is_some_and(|v| v == 1);
+        let release = nilai_dari_kunci(kunci, "ReleaseType").and_then(teks_dari_nilai);
+        let induk = nilai_dari_kunci(kunci, "ParentKeyName").and_then(teks_dari_nilai);
+        reg_tutup(kunci);
+        if let Some(nama) = nama {
+            hasil.push(MentahAplikasi {
+                nama,
+                versi,
+                pembuat,
+                komponen_sistem: komponen,
+                release_type: release,
+                parent_key: induk,
+            });
+        }
+    }
+    Ok(hasil)
+}
+
+/// Aplikasi terpasang dari registry `Uninstall` 64-bit, 32-bit, dan per pengguna.
+///
+/// `Win32_Product` tidak dipakai. Gagal hanya bila ketiga akar gagal dibuka.
+pub fn aplikasi_terpasang() -> Result<Vec<MentahAplikasi>, Reason> {
+    let akar: [(Hkey, &str); 3] = [
+        (HKLM, AKAR_UNINSTALL),
+        (HKLM, AKAR_UNINSTALL_32),
+        (HKCU, AKAR_UNINSTALL_PENGGUNA),
+    ];
+    let mut hasil = Vec::new();
+    let mut terbaca = 0usize;
+    let mut galat: Option<Reason> = None;
+    for (root, jalur) in akar {
+        match aplikasi_dari_akar(root, jalur) {
+            Ok(daftar) => {
+                terbaca += 1;
+                hasil.extend(daftar);
+            }
+            Err(e) => {
+                if galat.is_none() {
+                    galat = Some(e);
+                }
+            }
+        }
+    }
+    if terbaca == 0 {
+        return Err(galat.unwrap_or_else(|| alasan("kunci registry Uninstall tidak terbaca")));
+    }
+    Ok(hasil)
+}
+
+/// Entri driver dari registry kelas perangkat `Control\Class`: satu entri per
+/// subkunci bernomor (misalnya `0000`) yang punya `DriverDesc`.
+pub fn driver_terpasang() -> Result<Vec<MentahEntri>, Reason> {
+    let kelas = reg_subkunci(KUNCI_KELAS_DRIVER);
+    if kelas.is_empty() {
+        return Err(alasan(format!(
+            "kunci registry {KUNCI_KELAS_DRIVER} tidak terbaca atau kosong"
+        )));
+    }
+    let mut hasil = Vec::new();
+    for id_kelas in kelas {
+        if !id_kelas.starts_with('{') {
+            continue;
+        }
+        let akar_kelas = format!("{KUNCI_KELAS_DRIVER}\\{id_kelas}");
+        for nomor in reg_subkunci(&akar_kelas) {
+            let bernomor = nomor.len() == 4 && nomor.chars().all(|c| c.is_ascii_digit());
+            if !bernomor {
+                continue;
+            }
+            let jalur = format!("{akar_kelas}\\{nomor}");
+            let Some(kunci) = reg_buka(HKLM, &jalur) else {
+                continue;
+            };
+            let nama = nilai_dari_kunci(kunci, "DriverDesc").and_then(teks_dari_nilai);
+            let versi = nilai_dari_kunci(kunci, "DriverVersion").and_then(teks_dari_nilai);
+            let pembuat = nilai_dari_kunci(kunci, "ProviderName").and_then(teks_dari_nilai);
+            reg_tutup(kunci);
+            if let Some(nama) = nama {
+                hasil.push(MentahEntri {
+                    nama: Some(nama),
+                    versi,
+                    pembuat,
+                });
+            }
+        }
+    }
+    if hasil.is_empty() {
+        return Err(alasan("tidak ada entri driver di registry Control\\Class"));
+    }
+    Ok(hasil)
+}
+
+/// Update Windows yang menunggu restart menurut penanda registry Windows
+/// Update dan Component Based Servicing.
+pub fn update_tertunda() -> Result<Vec<PendingUpdate>, Reason> {
+    let wu = reg_kunci_ada(KUNCI_WU_REBOOT);
+    let cbs = reg_kunci_ada(KUNCI_CBS_REBOOT);
+    Ok(update_dari_tanda(wu, cbs))
 }
 
 #[cfg(test)]
