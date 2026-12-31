@@ -27,9 +27,45 @@ test('ikatan tipe dibuat dari model Rust dan memuat kontrak snapshot + penilaian
 test('perintah frontend memanggil perintah Rust yang terdaftar', () => {
   const client = read(join(desktop, 'src/lib/desktop.ts'));
   assert.match(client, /invoke<DiagnosticResult>\('snapshot'\)/);
+  assert.match(client, /invoke<KetersediaanAudio>\('audio_ketersediaan'\)/);
+  assert.match(client, /invoke<HasilAudioJs>\('audio_jalankan', \{ permintaan \}\)/);
   const lib = read(join(desktop, 'src-tauri/src/lib.rs'));
+  const audio = read(join(desktop, 'src-tauri/src/audio.rs'));
   assert.match(lib, /fn snapshot\(\)/);
-  assert.match(lib, /generate_handler!\[snapshot\]/);
+  assert.match(audio, /fn audio_ketersediaan\(\)/);
+  assert.match(audio, /fn audio_jalankan\(/);
+  assert.match(
+    lib,
+    /generate_handler!\[[\s\S]*snapshot,[\s\S]*audio::audio_ketersediaan,[\s\S]*audio::audio_jalankan[\s\S]*\]/,
+  );
+});
+
+test('izin Tauri tetap minimal dan hanya kamera yang diizinkan ke webview', () => {
+  const capability = JSON.parse(read(join(desktop, 'src-tauri/capabilities/default.json')));
+  assert.deepEqual(capability.permissions, [
+    'core:window:allow-start-dragging',
+    'core:window:allow-minimize',
+    'core:window:allow-toggle-maximize',
+    'core:window:allow-close',
+    'core:window:allow-is-maximized',
+  ]);
+  assert.doesNotMatch(JSON.stringify(capability), /core:default|plugin/);
+  const lib = read(join(desktop, 'src-tauri/src/lib.rs'));
+  assert.match(lib, /PermissionKind::Camera => PermissionResponse::Allow/);
+  assert.match(lib, /_ => PermissionResponse::Deny/);
+  assert.match(lib, /on_permission_request/);
+  const conf = read(join(desktop, 'src-tauri/tauri.conf.json'));
+  assert.match(conf, /media-src 'self' blob: mediastream:/);
+});
+
+test('halaman desktop menyediakan tab tes perangkat dengan adaptor audio', () => {
+  const page = read(join(desktop, 'src/routes/+page.svelte'));
+  assert.match(page, /DeviceTests/);
+  assert.match(page, /tabTests/);
+  assert.match(page, /audioAdaptor/);
+  assert.match(page, /audioKetersediaan/);
+  assert.match(page, /audioJalankan/);
+  assert.match(page, /view === 'tests'/);
 });
 
 test('tidak ada data tiruan di layar desktop', () => {

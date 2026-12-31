@@ -35,5 +35,6 @@ cadiag-engine = { path = "../../../crates/cadiag-engine" }
 cadiag-model = { path = "../../../crates/cadiag-model" }
 cadiag-probe = { path = "../../../crates/cadiag-probe" }
 cadiag-rules = { path = "../../../crates/cadiag-rules" }
+cadiag-tests = { path = "../../../crates/cadiag-tests" }
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }

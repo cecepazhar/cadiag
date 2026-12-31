@@ -1,16 +1,30 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Button } from '@cecepazhar/caui';
-  import { DiagnosticDashboard, TitleBar, t, type DiagnosticResult, type Locale } from '@cadiag/ui';
-  import { closeWindow, fetchSnapshot, isTauri, minimizeWindow, toggleMaximizeWindow } from '$lib/desktop';
+  import {
+    DeviceTests,
+    DiagnosticDashboard,
+    TitleBar,
+    t,
+    type AdaptorAudio,
+    type DiagnosticResult,
+    type Locale,
+  } from '@cadiag/ui';
+  import { audioJalankan, audioKetersediaan, closeWindow, fetchSnapshot, isTauri, minimizeWindow, toggleMaximizeWindow } from '$lib/desktop';
   import { initialLocale, rememberLocale } from '$lib/locale';
   import { applyTheme, currentTheme, nextTheme, type ThemeMode } from '$lib/theme';
 
   let locale = $state<Locale>('en');
   let theme = $state<ThemeMode>('dark');
+  let view = $state<'dashboard' | 'tests'>('dashboard');
   let result = $state<DiagnosticResult | null>(null);
   let loading = $state(true);
   let failure = $state<{ key: 'notDesktop' | 'loadError'; detail: string } | null>(null);
+
+  const audioAdaptor: AdaptorAudio = {
+    ketersediaan: audioKetersediaan,
+    jalankan: audioJalankan,
+  };
 
   const errorText = $derived(
     failure ? `${t(locale, failure.key)}${failure.detail ? `: ${failure.detail}` : ''}` : null,
@@ -82,7 +96,31 @@
     </div>
   </TitleBar>
 
+  <nav
+    class="flex shrink-0 items-center gap-1 border-b border-[var(--ca-border)] bg-[var(--ca-surface)] px-4 py-2"
+    aria-label={t(locale, 'testsTitle')}
+  >
+    <Button
+      variant={view === 'dashboard' ? 'primary' : 'ghost'}
+      size="sm"
+      onclick={() => (view = 'dashboard')}
+    >
+      {t(locale, 'tabDashboard')}
+    </Button>
+    <Button
+      variant={view === 'tests' ? 'primary' : 'ghost'}
+      size="sm"
+      onclick={() => (view = 'tests')}
+    >
+      {t(locale, 'tabTests')}
+    </Button>
+  </nav>
+
   <main class="min-h-0 flex-1">
-    <DiagnosticDashboard {result} {locale} {loading} error={errorText} onRefresh={() => void load()} />
+    {#if view === 'dashboard'}
+      <DiagnosticDashboard {result} {locale} {loading} error={errorText} onRefresh={() => void load()} />
+    {:else}
+      <DeviceTests {locale} audio={audioAdaptor} />
+    {/if}
   </main>
 </div>

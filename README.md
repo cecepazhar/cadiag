@@ -757,7 +757,7 @@ Tahap 3 menambah `packages/ui` dan `apps/desktop` (FR-50, 02-Arsitektur bagian 2
 
 | Bagian | Isi |
 |---|---|
-| `packages/ui` | Paket `@cadiag/ui`: komponen Svelte 5 di atas CAUI (`DiagnosticDashboard`, `HealthCard`, `SectionPanel`, `ValueView`, `TitleBar`), penyusun tampilan snapshot, dan teks dua bahasa |
+| `packages/ui` | Paket `@cadiag/ui`: komponen Svelte 5 di atas CAUI (`DiagnosticDashboard`, `DeviceTests`, `HealthCard`, `SectionPanel`, `ValueView`, `TitleBar`), logika tes perangkat, penyusun tampilan snapshot, dan teks dua bahasa |
 | `packages/ui/src/lib/bindings` | Ikatan tipe TypeScript hasil turunan model Rust (`cadiag-model.ts`, `cadiag-rules.ts`) |
 | `crates/cadiag-bindings` | Alat pengembang: tulis/periksa ikatan tipe (`cargo run -p cadiag-bindings -- packages/ui/src/lib/bindings`) |
 | `apps/desktop` | Aplikasi SvelteKit statis (`@cadiag/desktop`) + kerangka Tauri v2 di `apps/desktop/src-tauri` |
@@ -768,9 +768,10 @@ Tahap 3 menambah `packages/ui` dan `apps/desktop` (FR-50, 02-Arsitektur bagian 2
   pada paket rilis 1.0.0.
 - Kerangka Tauri hanya memasang izin jendela yang dipakai bilah judul frameless:
   `allow-start-dragging`, `allow-minimize`, `allow-toggle-maximize`,
-  `allow-close`, `allow-is-maximized`. Tidak ada plugin Tauri. Satu-satunya
-  perintah (`snapshot`) menjalankan `cadiag-engine` dengan `probe_tahap2()` dan
-  `cadiag-rules`, lalu mengembalikan snapshot nyata + penilaian.
+  `allow-close`, `allow-is-maximized`. Tidak ada plugin Tauri. Perintah
+  `snapshot` menjalankan `cadiag-engine` dengan `probe_tahap2()` dan
+  `cadiag-rules`, lalu mengembalikan snapshot nyata + penilaian; perintah audio
+  ditambahkan di CD-028 (lihat bagian berikut).
 - `apps/desktop/src-tauri` adalah ruang kerja Cargo sendiri (bukan anggota ruang
   kerja akar) agar dependensi GUI tidak memengaruhi penerbitan crate. Perintah
   pemeriksaannya memakai `--manifest-path apps/desktop/src-tauri/Cargo.toml`.
@@ -795,6 +796,69 @@ cargo run -p cadiag-bindings -- --check packages/ui/src/lib/bindings
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
+
+## Tes perangkat desktop (CD-028)
+
+Tahap 3 menambah tes audio, keyboard, touchpad, dan kamera (FR-11, FR-12) di
+aplikasi desktop. Semua hasil tes dan penilaian pengguna hanya ada di memori;
+tidak ada suara, gambar, atau ketikan yang ditulis ke disk atau dikirim.
+
+| Bagian | Isi |
+|---|---|
+| `packages/ui/src/lib/device-tests.ts` | Logika murni tanpa DOM: alur izin (`belum_dijelaskan` → `dijelaskan` → `diminta` → `diberi`/`ditolak`/`tidak_tersedia`), klasifikasi galat kamera/audio, model keyboard, touchpad, umpan balik pengguna, tipe adaptor audio |
+| `packages/ui/src/lib/DeviceTests.svelte` | Bingkai tab tes perangkat yang merangkai keempat panel |
+| `packages/ui/src/lib/AudioTestPanel.svelte` | Panel tes audio + izin; tombol kiri/kanan (440 Hz), sapuan (200→2000 Hz), mikrofon (3 detik), hitung mundur, hasil, penilaian ya/tidak |
+| `packages/ui/src/lib/KeyboardTest.svelte` | Tes keyboard: menampilkan tombol ditekan, menyorot tombol di papan ketik layar, menghitung tombol teruji |
+| `packages/ui/src/lib/TouchpadTest.svelte` | Tes touchpad: gerak, klik kiri/kanan, gulir, multi-sentuh/cubit, dengan status bertext |
+| `packages/ui/src/lib/CameraTest.svelte` | Pratinjau kamera di memori lewat `getUserMedia`; berhenti saat pengguna berhenti/keluar; penilaian gambar ya/tidak |
+| `apps/desktop/src-tauri/src/audio.rs` | Perintah `audio_ketersediaan` dan `audio_jalankan` yang memanggil mesin `cadiag-tests`; durasi 1–10 detik; hasil membawa pesan dua bahasa |
+| `apps/desktop/src-tauri/src/lib.rs` | Kebijakan izin webview tertutup `on_permission_request`: hanya `Camera` yang `Allow`, semua izin lain `Deny` |
+| `apps/desktop/src-tauri/tauri.conf.json` | CSP menambah `media-src 'self' blob: mediastream:` untuk elemen `<video>` pratinjau |
+| `apps/desktop/src/routes/+page.svelte` | Tab ringkasan/tes perangkat dan adaptor audio |
+
+- **Izin dijelaskan lebih dulu.** Panel audio dan kamera menampilkan penjelasan
+  (apa yang diminta, diproses di memori, tidak direkam/diunggah, pengaturan
+  privasi OS tetap berlaku) sebelum tombol persetujuan. `mintaDenganAlur`
+  menolak memanggil aksi perangkat selama keadaan masih `belum_dijelaskan`.
+  Penolakan izin (`NotAllowedError`), perangkat hilang (`NotFoundError`), atau
+  perangkat terpakai (`NotReadableError`) menjadi keadaan jujur dengan teks dua
+  bahasa dan tombol coba ulang.
+- **Audio memakai mesin CD-021.** Perintah tetap memakai hitung mundur 3 detik
+  dan volume awal 30% yang ditegakkan `jalankan_uji`; frontend tidak bisa
+  menaikkan volume atau melewati hitung mundur. Hasil nada/sapuan/mikrofon
+  dikembalikan sebagai nilai nyata (bingkai, RMS, puncak, dBFS) atau alasan
+  dua bahasa bila perangkat tidak tersedia.
+- **Kamera di memori.** Pratinjau memakai `navigator.mediaDevices.getUserMedia`
+  ke elemen `<video>` melalui `srcObject`; tidak ada `<canvas>`, `toDataURL`,
+  `MediaRecorder`, atau penyimpanan. WebView2 di Windows menolak kamera secara
+  bawaan tanpa handler izin; handler menutup itu dengan hanya mengizinkan
+  `Camera` untuk halaman aplikasi, sementara izin OS Windows tetap menjadi
+  gerbang sebenarnya. Bila webview atau OS menolak, UI menampilkan "Izin
+  ditolak" dan alur coba ulang.
+- **Keyboard dan touchpad** memakai event DOM standar. Papan ketik layar
+  menyorot `KeyboardEvent.code` yang dikenal (Esc, F1–F12, angka, huruf,
+  modifier, panah); kode lain dicatat di daftar "Tombol lain". Touchpad
+  melacak pointermove, tombol 0/2, wheel, pointer kedua, dan `ctrl+wheel`
+  (cubit pada precision touchpad Windows); bukan sentuhan presisi tidak dapat
+  dibedakan dari mouse, jadi status ditulis apa adanya.
+- **Penilaian manual** (ya/tidak) disimpan di state komponen saja dan hilang
+  saat aplikasi ditutup. Uji statis memastikan berkas tes perangkat bebas API
+  penyimpanan/jaringan; uji Rust `tests/tanpa_simpan.rs` memastikan `audio.rs`
+  bebas API berkas/disk dan `unsafe`.
+- **Verifikasi baru**: `packages/ui/tests/device-tests.test.mjs` (alur izin
+  lulus/ditolak, klasifikasi galat, keyboard, touchpad, umpan balik, privasi),
+  uji unit `audio.rs` + `lib.rs` (pemetaan permintaan/hasil, kebijakan izin
+  webview), dan `apps/desktop/src-tauri/tests/tanpa_simpan.rs`.
+
+```sh
+pnpm --filter @cadiag/ui run check && pnpm --filter @cadiag/ui run test
+pnpm --filter @cadiag/desktop run check && pnpm --filter @cadiag/desktop run test
+pnpm --filter @cadiag/desktop run build
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+Tidak ada dependensi npm/crate pihak ketiga baru: desktop menambah dependensi
+path `cadiag-tests` (mesin audio sudah memakai `cpal` yang tercatat).
 
 ## Lisensi
 
