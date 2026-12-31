@@ -2,6 +2,17 @@
 
 Hardware diagnostics for Windows and Linux. In development.
 
+## Panduan / Guides
+
+Dokumen dua bahasa (Bahasa Indonesia + English):
+
+- [`docs/PANDUAN-PENGGUNA.md`](docs/PANDUAN-PENGGUNA.md) — pasang aplikasi
+  desktop, inspeksi terpandu, membaca hasil, tes layar/perangkat, CLI, laporan
+  HTML/PDF, lisensi Free/Pro/Teknisi/Business, dan AI dengan kunci sendiri.
+- [`docs/PANDUAN-TEKNISI.md`](docs/PANDUAN-TEKNISI.md) — pasang agen (MSI,
+  skrip PowerShell, systemd), daftar ke server dengan token, perintah tertutup,
+  inventaris/peringatan, lisensi USB/server, dan paket Linux dari CI.
+
 ## Workspace
 
 | Bagian | Isi |
