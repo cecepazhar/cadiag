@@ -69,6 +69,7 @@ export const STRINGS = {
   },
 
   snapshotMeta: { id: 'Snapshot', en: 'Snapshot' },
+  snapshotStatus: { id: 'Status', en: 'Status' },
   machineId: { id: 'ID mesin', en: 'Machine ID' },
   takenAt: { id: 'Waktu', en: 'Taken at' },
   toolVersion: { id: 'Versi alat', en: 'Tool version' },
@@ -439,6 +440,7 @@ export const STRINGS = {
     id: 'Menjalankan stres CPU singkat (10 detik)… henti otomatis pada batas suhu.',
     en: 'Running a short CPU stress (10 seconds)… stops automatically at the temperature limit.',
   },
+  inspectionStressCancel: { id: 'Batalkan tes stres', en: 'Cancel stress test' },
   inspectionNoAdapter: {
     id: 'Langkah otomatis ini hanya tersedia di aplikasi desktop. Lewati bila tidak dijalankan di desktop.',
     en: 'This automatic step is only available in the desktop app. Skip it when not running in the desktop.',

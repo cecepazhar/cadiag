@@ -151,6 +151,7 @@ pub fn run() {
             Ok(())
         })
         .on_permission_request(|_webview, kind| izin_webview(kind))
+        .manage(stres::StresAktif::baru())
         .invoke_handler(tauri::generate_handler![
             snapshot,
             sensor_langsung,
@@ -160,7 +161,8 @@ pub fn run() {
             layar::screen_status,
             audio::audio_ketersediaan,
             audio::audio_jalankan,
-            stres::stres_cpu
+            stres::stres_cpu,
+            stres::stres_batal
         ])
         .run(tauri::generate_context!());
     if let Err(e) = hasil {

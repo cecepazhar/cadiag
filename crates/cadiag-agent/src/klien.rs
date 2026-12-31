@@ -521,9 +521,11 @@ impl KlienAgen {
         self.kirim_bingkai_mentah(&bingkai)
     }
 
-    /// Mengambil satu perintah tertutup beserta ID pesannya dari server, bila
-    /// ada. Perintah asing ditolak sebelum dikembalikan.
-    pub fn ambil_perintah_dengan_id(&mut self) -> Result<Option<PerintahServer>, GalatAgen> {
+    /// Mengambil satu bingkai perintah mentah dari server, bila ada.
+    ///
+    /// Pemanggil memprosesnya lewat [`crate::proses_perintah`] agar batas
+    /// keselamatan, pemberitahuan lokal, dan audit agen ikut berlaku.
+    pub fn ambil_bingkai_perintah(&mut self) -> Result<Option<Vec<u8>>, GalatAgen> {
         let agent_id = self.agent_id.clone().ok_or(GalatAgen::SesiBelumAda)?;
         let sesi = self.sesi.clone().ok_or(GalatAgen::SesiBelumAda)?;
         let id_agen = agent_id.ke_hex();
@@ -542,7 +544,16 @@ impl KlienAgen {
         if jawaban.status != 200 {
             return Err(ditolak(jawaban.status, &jawaban.body));
         }
-        pesan_perintah_dari_bingkai_server(true, &jawaban.body).map(Some)
+        Ok(Some(jawaban.body))
+    }
+
+    /// Mengambil satu perintah tertutup beserta ID pesannya dari server, bila
+    /// ada. Perintah asing ditolak sebelum dikembalikan.
+    pub fn ambil_perintah_dengan_id(&mut self) -> Result<Option<PerintahServer>, GalatAgen> {
+        match self.ambil_bingkai_perintah()? {
+            Some(bingkai) => pesan_perintah_dari_bingkai_server(true, &bingkai).map(Some),
+            None => Ok(None),
+        }
     }
 
     /// Mengambil satu perintah tertutup beserta ID pesannya dari server.

@@ -109,3 +109,11 @@ export async function stresCpu(): Promise<HasilStresJs> {
   }
   return invoke<HasilStresJs>('stres_cpu');
 }
+
+/** Batalkan stres CPU singkat yang sedang berjalan lewat `stres_batal`. */
+export async function stresBatal(): Promise<boolean> {
+  if (!isTauri()) {
+    return false;
+  }
+  return invoke<boolean>('stres_batal');
+}

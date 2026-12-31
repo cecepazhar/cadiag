@@ -266,12 +266,12 @@ mod tests {
         // penggantian berbasis nilai harus menangkapnya.
         berkas.push(Berkas {
             nama: "catatan-uji.bin".to_string(),
-            isi: b"salinan 1S20FAKE0000R90VR9FQ dan 54:E1:AD:39:10:7B".to_vec(),
+            isi: b"salinan 1S20FAKE0000R90VR9FQ dan 00:00:5E:00:53:01".to_vec(),
         });
         let mut ids = PengenalSet::new();
-        ids.tambah(anon::Jenis::NamaPc, "LAPTOP-CEEPAZ");
-        ids.tambah(anon::Jenis::Mac, "54:E1:AD:39:10:7B");
-        ids.tambah(anon::Jenis::Ip, "192.168.100.24");
+        ids.tambah(anon::Jenis::NamaPc, "LAPTOP-UJI-01");
+        ids.tambah(anon::Jenis::Mac, "00:00:5E:00:53:01");
+        ids.tambah(anon::Jenis::Ip, "192.0.2.24");
         // Nama PC dan IP tidak ada di berkas ini, tetapi tetap dicari.
         let Ok(hasil) = samarkan_kumpulan(&mut berkas, &mut ids) else {
             panic!("penyamaran harus berhasil");
@@ -291,7 +291,7 @@ mod tests {
             .map(|b| String::from_utf8_lossy(&b.isi).to_string())
             .unwrap_or_default();
         assert!(!ekor.contains("1S20FAKE0000R90VR9FQ"));
-        assert!(!ekor.contains("54:E1:AD:39:10:7B"));
+        assert!(!ekor.contains("00:00:5E:00:53:01"));
         assert!(ekor.contains("CADX"));
         assert!(periksa_kumpulan(&berkas).is_ok());
     }
