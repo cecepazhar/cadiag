@@ -30,7 +30,16 @@ jobs:
       - name: Pasang Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+
+      - name: Pasang pnpm
+        run: corepack enable && corepack prepare pnpm@10.34.10 --activate
+
+      - name: Dependensi sistem Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Format
         run: cargo fmt --all --check
@@ -46,3 +55,33 @@ jobs:
 
       - name: Uji pemeriksa lisensi
         run: node --test scripts/cek-lisensi.test.mjs
+
+      - name: Periksa ikatan tipe cocok dengan model Rust
+        run: cargo run -p cadiag-bindings -- --check packages/ui/src/lib/bindings
+
+      - name: Pasang dependensi UI
+        run: pnpm install --frozen-lockfile
+
+      - name: Periksa paket UI
+        run: pnpm --filter @cadiag/ui run check
+
+      - name: Bangun dan uji paket UI
+        run: pnpm --filter @cadiag/ui run test
+
+      - name: Periksa aplikasi desktop
+        run: pnpm --filter @cadiag/desktop run check
+
+      - name: Uji aplikasi desktop
+        run: pnpm --filter @cadiag/desktop run test
+
+      - name: Bangun frontend desktop
+        run: pnpm --filter @cadiag/desktop run build
+
+      - name: Format kerangka Tauri
+        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+
+      - name: Clippy kerangka Tauri
+        run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Uji kerangka Tauri
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml

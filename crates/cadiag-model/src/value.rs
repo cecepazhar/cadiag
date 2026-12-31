@@ -21,6 +21,8 @@ use crate::error::ModelError;
 
 /// Mutu sebuah nilai: bagaimana nilai itu didapat (02 bagian 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub enum Quality {
     /// Dibaca langsung dari sumbernya, tanpa perkiraan.
     #[serde(rename = "terukur")]
@@ -73,6 +75,8 @@ fn teks_wajib(teks: String, medan: &'static str) -> Result<String, ModelError> {
 
 /// Sumber data, misalnya nama API OS atau nama berkas sysfs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Source(String);
 
 impl Source {
@@ -121,6 +125,8 @@ impl<'de> Deserialize<'de> for Source {
 
 /// Alasan sebuah nilai tidak tersedia.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Reason(String);
 
 impl Reason {

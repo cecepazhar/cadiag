@@ -4,6 +4,8 @@ use serde::Serialize;
 
 /// Bahasa teks saran.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-rules.ts"))]
 #[serde(rename_all = "lowercase")]
 pub enum Bahasa {
     /// Bahasa Indonesia.
@@ -24,6 +26,8 @@ impl Bahasa {
 
 /// Teks yang tersedia dalam Bahasa Indonesia dan Inggris.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-rules.ts"))]
 pub struct Teks {
     /// Teks Bahasa Indonesia.
     pub id: &'static str,

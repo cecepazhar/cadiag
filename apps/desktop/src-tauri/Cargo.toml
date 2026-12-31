@@ -1,0 +1,39 @@
+[package]
+name = "cadiag-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/cecepazhar/cadiag"
+description = "Kerangka desktop CADiag: Tauri v2 dengan izin jendela minimal."
+
+[workspace]
+
+[features]
+# Mode produksi: sajikan frontend dari aset tertanam (`frontendDist`), bukan devUrl.
+# `pnpm tauri build` menyalakannya otomatis; build manual memakai --features custom-protocol.
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints.clippy]
+# Aturan AGENTS.md 10: tidak ada unwrap, expect, atau indexing tanpa pemeriksaan.
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+
+[lib]
+name = "cadiag_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "cadiag-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+cadiag-engine = { path = "../../../crates/cadiag-engine" }
+cadiag-model = { path = "../../../crates/cadiag-model" }
+cadiag-probe = { path = "../../../crates/cadiag-probe" }
+cadiag-rules = { path = "../../../crates/cadiag-rules" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }

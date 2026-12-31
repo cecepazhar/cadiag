@@ -1,0 +1,23 @@
+{
+  "name": "cadiag-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.34.10",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ],
+    "patchedDependencies": {
+      "@cecepazhar/caui@1.0.0": "patches/@cecepazhar__caui@1.0.0.patch"
+    }
+  },
+  "scripts": {
+    "build:ui": "pnpm --filter @cadiag/ui build",
+    "test:ui": "pnpm --filter @cadiag/ui test",
+    "check:desktop": "pnpm --filter @cadiag/desktop check",
+    "build:desktop": "pnpm --filter @cadiag/desktop build",
+    "test:desktop": "pnpm --filter @cadiag/desktop test",
+    "bindings": "cargo run -p cadiag-bindings -- packages/ui/src/lib/bindings",
+    "bindings:check": "cargo run -p cadiag-bindings -- --check packages/ui/src/lib/bindings"
+  }
+}

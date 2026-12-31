@@ -13,6 +13,8 @@ use crate::teks::Teks;
 
 /// Nilai kesehatan sebuah mesin (02-Arsitektur bagian 6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-rules.ts"))]
 pub enum Nilai {
     /// Tidak ada temuan pada bagian yang terbaca.
     #[serde(rename = "A")]
@@ -62,6 +64,8 @@ impl fmt::Display for Nilai {
 
 /// Nilai sumber yang memicu temuan: nilai, mutu, dan sumbernya.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-rules.ts"))]
 pub struct NilaiSumber {
     /// Jalur data pada snapshot, misalnya `battery.wear_percent`.
     pub jalur: String,
@@ -77,6 +81,8 @@ pub struct NilaiSumber {
 
 /// Satu temuan: aturan yang terpicu, nilai sumber, dan saran.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-rules.ts"))]
 pub struct Temuan {
     /// ID aturan yang terpicu.
     pub aturan: &'static str,
@@ -94,6 +100,8 @@ pub struct Temuan {
 
 /// Data yang tidak bisa dinilai, beserta alasannya.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-rules.ts"))]
 pub struct Kekosongan {
     /// Jalur data yang kosong.
     pub jalur: String,
@@ -105,6 +113,8 @@ pub struct Kekosongan {
 
 /// Hasil penilaian kesehatan.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-rules.ts"))]
 pub struct Penilaian {
     /// Versi aturan yang dipakai.
     pub versi_aturan: u32,

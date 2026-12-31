@@ -1,0 +1,45 @@
+diff --git a/dist/components/ui/LanguageSwitcher.svelte b/dist/components/ui/LanguageSwitcher.svelte
+index 0ecb18d5cde62cac76b095ff0b890ae5ccc9ef97..c973db131dc517d8c7ffd1115ed214694b4793df 100644
+--- a/dist/components/ui/LanguageSwitcher.svelte	
++++ b/dist/components/ui/LanguageSwitcher.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { getLocale, setLocale } from '$lib/i18n.svelte';
++  import { getLocale, setLocale } from '../../i18n.svelte.js';
+ 
+   let current = $derived(getLocale());
+ 
+diff --git a/dist/index.js b/dist/index.js
+index e6467f2dfa29bfb3cde8cdb601964cb7c9dc1fac..d5ea5b6849cfd6bfffe7be93c16e6e61031e6447 100644
+--- a/dist/index.js	
++++ b/dist/index.js
+@@ -1,6 +1,6 @@
+ // CA Design System (CAUI) - Svelte 5 Library
+ export * from './components/ui';
+-export * from './components/templates';
++// CADiag patch: templates import the SvelteKit `$lib` alias and are not used here.
+ export * from './i18n.svelte';
+ export * from './theme';
+ import './tokens/tokens.css';
+diff --git a/dist/components/ui/Toast.svelte b/dist/components/ui/Toast.svelte
+--- a/dist/components/ui/Toast.svelte
++++ b/dist/components/ui/Toast.svelte
+@@ -1,5 +1,5 @@
+ <script lang="ts">
+-  import { toast, type ToastMessage } from './toast.svelte';
++  import { toast, type ToastMessage } from './toast.svelte.js';
+ 
+   const typeIcons = {
+     success: 'text-emerald-400 border-emerald-500/30',
+diff --git a/dist/components/ui/index.js b/dist/components/ui/index.js
+--- a/dist/components/ui/index.js
++++ b/dist/components/ui/index.js
+@@ -39,7 +39,7 @@
+ export { default as CircularProgress } from './CircularProgress.svelte';
+ export { default as Skeleton } from './Skeleton.svelte';
+ export { default as Toast } from './Toast.svelte';
+-export { toast } from './toast.svelte';
++export { toast } from './toast.svelte.js';
+ export { default as PinInput } from './PinInput.svelte';
+ export { default as Textarea } from './Textarea.svelte';
+ export { default as Select } from './Select.svelte';

@@ -23,6 +23,8 @@ pub const VERSI_SKEMA: u32 = 1;
 ///
 /// Ini bukan `device_id` lisensi.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct MachineId(String);
 
 impl MachineId {
@@ -87,6 +89,8 @@ fn id_mesin_valid(teks: &str) -> bool {
 ///
 /// Crate ini tidak membaca jam; waktu yang sah diberikan pemanggil.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Timestamp(String);
 
 impl Timestamp {
@@ -285,6 +289,8 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Section<T> {
 /// Bagian yang tidak ada pada snapshot bernilai `None`; bagian yang gagal
 /// terbaca bernilai `Some(Section::Unavailable { .. })`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Sections {
     /// CPU.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -323,6 +329,8 @@ pub struct Sections {
 
 /// Satu snapshot mesin: sampul dan semua bagian.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export_to = "cadiag-model.ts"))]
 pub struct Snapshot {
     schema: String,
     /// ID mesin; bukan `device_id` lisensi.

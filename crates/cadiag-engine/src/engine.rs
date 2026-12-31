@@ -52,6 +52,13 @@ impl Engine {
         self
     }
 
+    /// Mendaftarkan satu probe yang sudah dibungkus `Arc`, misalnya dari
+    /// [`cadiag_probe::probe_tahap2`] atau kumpulan probe milik pemanggil.
+    pub fn dengan_probe_bersama(mut self, probe: Arc<dyn Probe>) -> Self {
+        self.probes.push(probe);
+        self
+    }
+
     /// Mendaftarkan satu fitur tambahan.
     pub fn dengan_fitur(mut self, fitur: impl FiturTambahan + 'static) -> Self {
         self.fitur.push(Arc::new(fitur));

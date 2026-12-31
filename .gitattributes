@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Berkas acuan snapshot dibandingkan persis dengan keluaran JSON (LF) di uji.
+crates/cadiag-model/tests/fixtures/*.json text eol=lf

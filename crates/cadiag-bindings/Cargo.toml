@@ -1,0 +1,19 @@
+[package]
+name = "cadiag-bindings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Alat pengembang: buat ikatan tipe TypeScript dari model Rust CADiag."
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "cadiag-bindings"
+path = "src/main.rs"
+
+[dependencies]
+cadiag-model = { path = "../cadiag-model", features = ["ts"] }
+cadiag-rules = { path = "../cadiag-rules", features = ["ts"] }
+ts-rs = { version = "12.0.1", features = ["serde-compat"] }
