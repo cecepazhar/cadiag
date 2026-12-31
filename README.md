@@ -658,7 +658,7 @@ diberikan pemanggil lewat `Sampul`.
 
 ## CLI
 
-`crates/cadiag-cli` menghasilkan binary `cadiag` dengan kerangka 25 perintah
+`crates/cadiag-cli` menghasilkan binary `cadiag` dengan 25 perintah
 02-Arsitektur bagian 7 (`summary`, `cpu`, `ram`, `gpu`, `storage`, `battery`,
 `ports`, `sensors`, `software`, `test cpu|ram|audio|speed`, `inspect`, `report`,
 `history`, `crash`, `verify-hw`, `ai`, `license`, `agent enroll|status|run`,
@@ -670,17 +670,27 @@ USB, PCI, Bluetooth). Sejak CD-014 ditambah `software` (aplikasi, driver,
 update tertunda). Sejak CD-015 ditambah `sensors` (sensor Linux hwmon dan
 `thermal_throttle`). Sejak CD-016 `sensors` di Windows membaca zona termal
 ACPI lewat PDH dan suhu GPU NVIDIA lewat NVML; kipas, tegangan, throttling,
-dan GPU AMD/Intel `tidak tersedia` dengan alasan.
+dan GPU AMD/Intel `tidak tersedia` dengan alasan. Sejak CD-023 `storage`
+membaca disk lewat `ca-storage` (probe `ProbeStorage` terdaftar di
+`probe_tahap2()`), `test cpu`, `test audio`, `inspect`, dan `license` berjalan.
+Perintah paket Pro (`report`, `history`, `crash`, `verify-hw`, `ai`, `test
+ram`, `test speed`) tetap keluar 4.
 
 ```sh
 cargo run -p cadiag-cli -- doctor
 cargo run -p cadiag-cli -- cpu --json
 cargo run -p cadiag-cli -- gpu --lang id
+cargo run -p cadiag-cli -- storage --lang id
 cargo run -p cadiag-cli -- battery --json
 cargo run -p cadiag-cli -- ports --lang id
 cargo run -p cadiag-cli -- software --lang id
 cargo run -p cadiag-cli -- sensors --lang id
 cargo run -p cadiag-cli -- --lang en summary
+cargo run -p cadiag-cli -- test cpu --seconds 5
+cargo run -p cadiag-cli -- test audio            # hanya rencana, tanpa suara
+cargo run -p cadiag-cli -- test audio --play --mode left
+cargo run -p cadiag-cli -- inspect --json
+cargo run -p cadiag-cli -- license
 ```
 
 - **`doctor`** menjalankan probe yang terpasang lalu melaporkan tiap bagian
@@ -689,12 +699,34 @@ cargo run -p cadiag-cli -- --lang en summary
   keluarannya tabel; dengan `--json` skemanya `cadiag.doctor/1` (`sections`
   berisi `name`, `status`, `reason`; `summary` berisi `readable`,
   `unavailable`).
-- **`cpu`**, **`ram`**, **`gpu`**, **`battery`**, **`ports`**, **`sensors`**,
-  **`software`** keluar sebagai satu bagian: `cadiag.section/1` dengan `section`, `status`
-  (`ok`/`unavailable`), lalu `data` atau `reason`. Bentuk `data` sama dengan
-  isi bagian snapshot.
+- **`cpu`**, **`ram`**, **`gpu`**, **`storage`**, **`battery`**, **`ports`**,
+  **`sensors`**, **`software`** keluar sebagai satu bagian: `cadiag.section/1`
+  dengan `section`, `status` (`ok`/`unavailable`), lalu `data` atau `reason`.
+  Bentuk `data` sama dengan isi bagian snapshot. `storage` memakai `ProbeStorage`
+  yang memanggil `ca-storage` (NVMe, SATA, jembatan USB) hanya-baca; disk yang
+  tidak bisa dibaca tetap muncul dengan nilai `tidak tersedia` dan alasannya.
 - **`summary`** mengeluarkan lima bagian (`cpu`, `ram`, `board`, `gpu`, `os`)
   dalam `cadiag.summary/1`; tiap bagian berbentuk `{status, data|reason}`.
+- **`test cpu`** menjalankan stres aman 1-60 detik (`--seconds`, bawaan 60)
+  memakai `cadiag_tests::jalankan_stres` dengan `SumberSistem`: berhenti pada
+  95 °C atau 5 °C di bawah batas CPU, tanpa membaca suhu paling lama 60 detik.
+  Enter di terminal atau Ctrl+C membatalkan. JSON: `cadiag.test.cpu/1`.
+- **`test audio`** tidak membunyikan suara tanpa `--play`; tanpa itu ia hanya
+  melaporkan rencana dan ketersediaan perangkat (JSON: `cadiag.test.audio/1`).
+  Dengan `--play`, mesin audio CD-021 berjalan dengan hitung mundur 3 detik dan
+  volume awal 30%; `--mode left|right|both|sweep|mic`, `--frequency-hz`,
+  `--duration-ms` mengatur tes; Enter atau Ctrl+C membatalkan.
+- **`inspect`** menjalankan seluruh probe lewat `cadiag-engine`, menilai
+  kesehatan dengan `cadiag-rules`, dan merangkum nilai, status 11 bagian,
+  temuan, serta data kosong. JSON: `cadiag.inspect/1` memuat `snapshot` nyata
+  dan `assessment`.
+- **`license`** melaporkan keadaan sebenarnya untuk build CORE ini: paket Free
+  dan belum ada lisensi Pro (build terbuka tidak memuat pemeriksaan lisensi
+  Pro). Ia keluar 0 sebagai perintah informasi; perintah Pro tetap keluar 4.
+  JSON: `cadiag.license/1`.
+- **`agent enroll|status|run`** dan **`tui`** dikenali dan menghasilkan pesan
+  dua bahasa yang jujur dengan kode 10: runtime agen belum ada di CORE, dan
+  TUI menunggu crate `catui` (CD-024). Tidak ada perubahan yang dilakukan.
 - Pada keluaran manusia, setiap nilai ditulis bersama mutunya (`terukur`,
   `dilaporkan`, `perkiraan`) dan nilai yang tidak tersedia disertai alasannya.
 - **`--json`** berlaku untuk semua perintah dan boleh diletakkan sebelum atau
@@ -712,9 +744,12 @@ cargo run -p cadiag-cli -- --lang en summary
   semua bagiannya terbaca, 3 bila ada bagian yang butuh hak administrator, dan
   1 bila ada bagian lain yang tidak tersedia. Perintah
   paket Pro (`report`, `history`, `crash`, `verify-hw`, `ai`, `test ram`,
-  `test speed`) keluar 4 selama belum ada lisensi aktif; perintah Free lain
-  keluar 10 karena belum diimplementasikan. `?` (data utama kurang) dipetakan
-  ke 1, bukan 0.
+  `test speed`) keluar 4 selama belum ada lisensi aktif. `test cpu` keluar 1
+  bila berhenti karena suhu/sensor hilang atau mencatat throttling, selain itu
+  0. `test audio` keluar 1 bila perangkat tidak tersedia, 0 bila selesai atau
+  dibatalkan. `inspect` mengikuti nilai kesehatan aturan (`A`→0, `B`/`?`→1,
+  `C`/`D`→2, kegagalan hak→3). `tui` dan `agent` yang belum tersedia keluar 10.
+  `?` (data utama kurang) dipetakan ke 1, bukan 0.
 
 ## Mesin audio (cadiag-tests)
 
@@ -732,6 +767,10 @@ kanan, kedua kanal, sapuan nada, dan level mikrofon.
   kanal, mengisi callback keluaran langsung dari generator, dan mengukur
   mikrofon sebagai akumulasi RMS/puncak. Tidak ada buffer rekaman dan tidak
   ada penulisan disk; suara hanya diproses di memori.
+- `jalankan_uji_dengan_batal` menerima tanda batal tambahan; CLI memakainya
+  agar tombol Enter atau Ctrl+C menghentikan hitung mundur atau pemutaran
+  tanpa menunggu durasi habis. `jalankan_uji` tetap tanpa pembatalan untuk
+  pemanggil lama.
 - Uji `crates/cadiag-tests/tests/audio.rs` berjalan tanpa perangkat audio dan
   membuktikan isolasi kanal, frekuensi nada, arah sapuan, batas 30%/3 detik,
   serta level mikrofon. Uji `ketersediaan_perangkat_tidak_panic` hanya

@@ -22,9 +22,12 @@ use clap::error::ErrorKind;
 use crate::bagian;
 use crate::bahasa;
 use crate::dokter;
+use crate::inspeksi;
 use crate::keluaran;
 use crate::kode::KodeKeluar;
-use crate::perintah::{self, Paket, Perintah};
+use crate::lain;
+use crate::perintah::{self, Paket, Perintah, Tes};
+use crate::uji::{self, ModeAudio, OpsiTesAudio};
 
 /// Menjalankan CLI dengan argumen tanpa nama program.
 ///
@@ -67,6 +70,50 @@ where
         Perintah::Sensors => bagian::jalankan_sensors(bahasa, json, out, err),
         Perintah::Software => bagian::jalankan_software(bahasa, json, out, err),
         Perintah::Summary => bagian::jalankan_ringkasan(bahasa, json, out, err),
+        Perintah::Storage => bagian::jalankan_storage(bahasa, json, out, err),
+        Perintah::Test(Tes::Cpu) => {
+            let detik = sub_perintah(&cocok, &["test", "cpu"])
+                .and_then(|m| m.get_one::<u64>("seconds").copied())
+                .unwrap_or(60);
+            uji::jalankan_tes_cpu(bahasa, json, detik, out, err)
+        }
+        Perintah::Test(Tes::Audio) => {
+            let cocok_audio = sub_perintah(&cocok, &["test", "audio"]);
+            let play = cocok_audio.map(|m| m.get_flag("play")).unwrap_or(false);
+            let mode_teks = cocok_audio
+                .and_then(|m| m.get_one::<String>("mode"))
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_else(|| "both".to_string());
+            let mode = match mode_teks.as_str() {
+                "left" => ModeAudio::Kiri,
+                "right" => ModeAudio::Kanan,
+                "sweep" => ModeAudio::Sapuan,
+                "mic" => ModeAudio::Mikrofon,
+                _ => ModeAudio::Keduanya,
+            };
+            let frekuensi_hz = cocok_audio
+                .and_then(|m| m.get_one::<f32>("frequency-hz").copied())
+                .unwrap_or(440.0);
+            let durasi_ms = cocok_audio
+                .and_then(|m| m.get_one::<u32>("duration-ms").copied())
+                .unwrap_or(1000);
+            uji::jalankan_tes_audio(
+                bahasa,
+                json,
+                OpsiTesAudio {
+                    play,
+                    mode,
+                    frekuensi_hz,
+                    durasi_ms,
+                },
+                out,
+                err,
+            )
+        }
+        Perintah::Inspect => inspeksi::jalankan_inspeksi(bahasa, json, out, err),
+        Perintah::License => lain::jalankan_lisensi(bahasa, json, out, err),
+        Perintah::Agent(aksi) => lain::jalankan_agen(aksi, bahasa, json, out, err),
+        Perintah::Tui => lain::jalankan_tui(bahasa, json, out, err),
         lain => {
             let nama = lain.nama();
             let galat = match lain.paket() {
@@ -86,6 +133,23 @@ where
             tulis_galat(out, err, json, bahasa, &galat)
         }
     }
+}
+
+/// Subcocokan clap pada jalur subperintah, misalnya `["test", "cpu"]`.
+fn sub_perintah<'a>(cocok: &'a clap::ArgMatches, jalur: &[&str]) -> Option<&'a clap::ArgMatches> {
+    let (pertama, sisa) = jalur.split_first()?;
+    let (nama, mut sekarang) = cocok.subcommand()?;
+    if nama != *pertama {
+        return None;
+    }
+    for langkah in sisa {
+        let (nama, dalam) = sekarang.subcommand()?;
+        if nama != *langkah {
+            return None;
+        }
+        sekarang = dalam;
+    }
+    Some(sekarang)
 }
 
 /// Menjalankan `doctor`.
@@ -272,10 +336,16 @@ mod tests {
                 .any(|b| b.starts_with("gpu") && b.contains("terbaca")),
             "gpu harus terbaca:\n{out}"
         );
-        // Bagian yang belum punya pembaca tetap menyebut alasannya.
+        // Storage punya pembaca (ca-storage) sejak CD-023; crash belum punya.
+        assert!(
+            !out.lines()
+                .any(|b| b.starts_with("storage") && b.contains("belum ada pembaca")),
+            "storage tidak boleh lagi disebut tanpa pembaca:\n{out}"
+        );
         assert!(
             out.lines()
-                .any(|b| b.starts_with("storage") && b.contains("belum ada pembaca"))
+                .any(|b| b.starts_with("crash") && b.contains("belum ada pembaca")),
+            "crash belum punya pembaca:\n{out}"
         );
     }
 
@@ -331,11 +401,54 @@ mod tests {
     }
 
     #[test]
-    fn perintah_free_belum_ada_keluar_10() {
-        let (kode, out, err) = jalan(&["--lang", "id", "storage"]);
+    fn tui_dan_agent_belum_tersedia_keluar_10() {
+        let (kode, out, err) = jalan(&["--lang", "id", "tui"]);
         assert_eq!(kode, KodeKeluar::GalatProgram);
         assert!(out.is_empty());
-        assert!(err.contains("belum diimplementasikan"));
+        assert!(err.contains("catui"), "{err}");
+
+        let (kode, _out, err) = jalan(&["--lang", "en", "agent", "status"]);
+        assert_eq!(kode, KodeKeluar::GalatProgram);
+        assert!(err.contains("agent runtime"), "{err}");
+    }
+
+    #[test]
+    fn storage_berjalan_lewat_ca_storage() {
+        let (kode, _out, err) = jalan(&["storage", "--json"]);
+        assert!(
+            matches!(
+                kode,
+                KodeKeluar::Sehat | KodeKeluar::Peringatan | KodeKeluar::ButuhHak
+            ),
+            "kode storage {}",
+            kode.kode()
+        );
+        assert!(err.is_empty(), "storage stderr: {err}");
+    }
+
+    #[test]
+    fn lisensi_jujur_free_tanpa_kode_4() {
+        let (kode, out, err) = jalan(&["license", "--json", "--lang", "en"]);
+        assert_eq!(kode, KodeKeluar::Sehat);
+        assert!(err.is_empty());
+        let nilai: serde_json::Value =
+            serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+        assert_eq!(nilai.get("tier").and_then(|v| v.as_str()), Some("free"));
+        assert_eq!(nilai.get("licensed").and_then(|v| v.as_bool()), Some(false));
+    }
+
+    #[test]
+    fn test_audio_tanpa_play_tidak_membunyikan_suara() {
+        let (kode, out, err) = jalan(&["test", "audio", "--json"]);
+        assert_eq!(kode, KodeKeluar::Sehat);
+        assert!(err.is_empty());
+        let nilai: serde_json::Value =
+            serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+        assert_eq!(nilai.get("played").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(
+            nilai.get("status").and_then(|v| v.as_str()),
+            Some("dry_run")
+        );
     }
 
     #[test]

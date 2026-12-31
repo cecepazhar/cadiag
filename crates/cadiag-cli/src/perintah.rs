@@ -5,9 +5,9 @@
 //! cpu|ram|audio|speed`, `inspect`, `report`, `history`, `crash`, `verify-hw`,
 //! `ai`, `license`, `agent enroll|status|run`, `tui`, dan `doctor`.
 //!
-//! Tahap 1 (CD-006) hanya `doctor` yang berjalan. Perintah daun lain sudah
-//! dikenali: perintah paket Pro berhenti dengan kode 4 (butuh lisensi),
-//! perintah paket Free berhenti dengan kode 10 (belum diimplementasikan).
+//! Sejak CD-023 semua perintah Free berjalan; perintah paket Pro berhenti
+//! dengan kode 4 (butuh lisensi), dan `tui`/`agent` yang runtime-nya belum
+//! ada berhenti dengan kode 10 beserta alasan yang jujur.
 
 use cadiag_rules::{Bahasa, Teks};
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -260,24 +260,87 @@ pub fn bangun(bahasa: Bahasa) -> Command {
         .about(teks(bahasa, "Jalankan satu tes aman", "Run one safe test"))
         .subcommand_required(true)
         .arg_required_else_help(true)
-        .subcommand(daun(
-            "cpu",
-            "Stres CPU dengan henti otomatis menurut suhu",
-            "CPU stress with automatic temperature stop",
-            bahasa,
-        ))
+        .subcommand(
+            Command::new("cpu")
+                .about(teks(
+                    bahasa,
+                    "Stres CPU dengan henti otomatis menurut suhu",
+                    "CPU stress with automatic temperature stop",
+                ))
+                .arg(
+                    Arg::new("seconds")
+                        .long("seconds")
+                        .value_name("DETIK")
+                        .value_parser(clap::value_parser!(u64).range(1..=60))
+                        .default_value("60")
+                        .help(teks(
+                            bahasa,
+                            "Lama stres dalam detik (1-60, bawaan 60)",
+                            "Stress duration in seconds (1-60, default 60)",
+                        )),
+                ),
+        )
         .subcommand(daun(
             "ram",
             "Uji RAM kosong (Pro)",
             "Free-memory RAM test (Pro)",
             bahasa,
         ))
-        .subcommand(daun(
-            "audio",
-            "Tes audio kiri dan kanan",
-            "Left and right audio test",
-            bahasa,
-        ))
+        .subcommand(
+            Command::new("audio")
+                .about(teks(
+                    bahasa,
+                    "Tes audio kiri dan kanan (tanpa suara kecuali --play)",
+                    "Left and right audio test (silent unless --play)",
+                ))
+                .arg(
+                    Arg::new("play")
+                        .long("play")
+                        .action(ArgAction::SetTrue)
+                        .help(teks(
+                            bahasa,
+                            "Benar-benar memutar suara (hitung mundur 3 detik, volume 30%)",
+                            "Actually play sound (3-second countdown, 30% volume)",
+                        )),
+                )
+                .arg(
+                    Arg::new("mode")
+                        .long("mode")
+                        .value_name("MODE")
+                        .value_parser(["left", "right", "both", "sweep", "mic"])
+                        .ignore_case(true)
+                        .default_value("both")
+                        .help(teks(
+                            bahasa,
+                            "Mode: left, right, both, sweep, atau mic",
+                            "Mode: left, right, both, sweep, or mic",
+                        )),
+                )
+                .arg(
+                    Arg::new("frequency-hz")
+                        .long("frequency-hz")
+                        .value_name("HZ")
+                        .value_parser(clap::value_parser!(f32))
+                        .default_value("440")
+                        .help(teks(
+                            bahasa,
+                            "Frekuensi nada dalam Hz (bawaan 440)",
+                            "Tone frequency in Hz (default 440)",
+                        )),
+                )
+                .arg(
+                    Arg::new("duration-ms")
+                        .long("duration-ms")
+                        .value_name("MS")
+                        .value_parser(clap::value_parser!(u32).range(100..=10_000))
+                        .default_value("1000")
+                        .help(teks(
+                            bahasa,
+                            "Lama nada dalam milidetik (100-10000, bawaan 1000)",
+                            "Tone duration in milliseconds (100-10000, default 1000)",
+                        )),
+                ),
+        )
         .subcommand(daun(
             "speed",
             "Uji kewajaran kecepatan CPU, RAM, disk (Pro)",

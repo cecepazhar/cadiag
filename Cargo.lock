@@ -90,9 +90,11 @@ dependencies = [
 name = "cadiag-cli"
 version = "0.1.0"
 dependencies = [
+ "cadiag-engine",
  "cadiag-model",
  "cadiag-probe",
  "cadiag-rules",
+ "cadiag-tests",
  "clap",
  "serde",
  "serde_json",
@@ -124,6 +126,7 @@ dependencies = [
 name = "cadiag-probe"
 version = "0.1.0"
 dependencies = [
+ "ca-storage",
  "cadiag-model",
  "cadiag-sensors",
 ]

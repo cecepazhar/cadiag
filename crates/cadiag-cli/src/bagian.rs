@@ -14,11 +14,13 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use cadiag_model::{Battery, Board, Cpu, Gpu, Os, Ports, Ram, Reason, Section, Sensors, Software};
+use cadiag_model::{
+    Battery, Board, Cpu, Gpu, Os, Ports, Ram, Reason, Section, Sensors, Software, Storage,
+};
 use cadiag_probe::{
     BATAS_BAKU, Bagian, DataBagian, HasilProbe, Konteks, Probe, ProbeBaterai, ProbeCpu, ProbeGpu,
-    ProbeOs, ProbePapan, ProbePorts, ProbeRam, ProbeSensors, ProbeSoftware, SebabGagal,
-    adalah_admin, jalankan_semua,
+    ProbeOs, ProbePapan, ProbePorts, ProbeRam, ProbeSensors, ProbeSoftware, ProbeStorage,
+    SebabGagal, adalah_admin, jalankan_semua,
 };
 use cadiag_rules::Bahasa;
 
@@ -86,6 +88,13 @@ fn ke_os(hasil: &[HasilProbe]) -> Section<Os> {
 fn ke_gpu(hasil: &[HasilProbe]) -> Section<Gpu> {
     ekstrak(hasil, Bagian::Gpu, |d| match d {
         DataBagian::Gpu(g) => Some(g),
+        _ => None,
+    })
+}
+
+fn ke_storage(hasil: &[HasilProbe]) -> Section<Storage> {
+    ekstrak(hasil, Bagian::Storage, |d| match d {
+        DataBagian::Storage(s) => Some(s),
         _ => None,
     })
 }
@@ -241,6 +250,28 @@ pub fn jalankan_gpu(
         ))
     };
     keluarkan(kode_hasil(&hasil, &[Bagian::Gpu]), teks, out, err)
+}
+
+/// Menjalankan `cadiag storage`.
+pub fn jalankan_storage(
+    bahasa: Bahasa,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> KodeKeluar {
+    let hasil = jalankan_probe(vec![Arc::new(ProbeStorage)]);
+    let bagian = ke_storage(&hasil);
+    let teks = if json {
+        keluaran::bagian_json("storage", &bagian, VERSI, bahasa)
+    } else {
+        Ok(manusia_bagian(
+            &bagian,
+            "storage",
+            tampilan::storage_manusia,
+            bahasa,
+        ))
+    };
+    keluarkan(kode_hasil(&hasil, &[Bagian::Storage]), teks, out, err)
 }
 
 /// Menjalankan `cadiag battery`.
