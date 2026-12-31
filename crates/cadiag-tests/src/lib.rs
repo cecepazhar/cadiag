@@ -1,9 +1,10 @@
 //! Tes stres, RAM, kecepatan, dan audio.
+//!
+//! Tahap 3 (CD-021) berisi mesin audio FR-11: kanal kiri, kanan, sapuan nada,
+//! dan level mikrofon. Generator sinyal murni dapat diuji tanpa perangkat
+//! keras; integrasi `cpal` ada di [`audio::perangkat`] dan tidak pernah
+//! menyimpan suara ke disk.
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn modul_terbangun() {
-        assert_eq!(env!("CARGO_PKG_NAME"), "cadiag-tests");
-    }
-}
+#![forbid(unsafe_code)]
+
+pub mod audio;

@@ -9,3 +9,4 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+cpal = "0.17.3"
