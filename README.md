@@ -624,6 +624,54 @@ println!("{} GB diuji, lulus={}", laporan.gb_diuji(), laporan.lulus());
   membuktikan kesalahan buatan terdeteksi. Uji `tests/ram.rs` menjalankan uji
   nyata kecil dan memeriksa batas serta deteksi kesalahan.
 
+## Uji kewajaran kecepatan (`cadiag-tests`)
+
+Tahap 3 (CD-022) menambah uji kewajaran kecepatan FR-15 di
+`crates/cadiag-tests` untuk CPU, RAM, dan berkas sementara milik sendiri.
+Uji ini **bukan benchmark**: tidak ada skor atau peringkat (K12); setiap nilai
+dibandingkan dengan rentang wajar yang sumbernya ikut ditampilkan. Modul ini
+hanya memakai `std` (tanpa dependensi pihak ketiga).
+
+```rust
+use cadiag_tests::{OpsiKecepatan, jalankan_uji_kecepatan};
+
+let laporan = jalankan_uji_kecepatan(
+    OpsiKecepatan::baru().dengan_persetujuan_berkas_sementara(),
+);
+println!("{}", laporan.teks_ringkas(cadiag_tests::Bahasa::Indonesia));
+```
+
+- **CPU**: aritmetika satu utas yang aman (tanpa MSR/register) selama 250 ms;
+  nilai dilaporkan dalam juta operasi/detik dengan rentang wajar 1–100000.
+- **RAM**: pita baca-tulis pada penyangga `Vec<u64>` milik proses ini (bawaan
+  8 MiB, maksimum 64 MiB) selama 250 ms; nilai dalam GB/detik dengan rentang
+  wajar 0,1–1000.
+- **Berkas sementara**: hanya dibuat bila pemanggil memberi persetujuan
+  (`dengan_persetujuan_berkas_sementara`); tanpa itu bagian disk
+  `tidak tersedia` beralasan dan tidak ada berkas dibuat. Berkas dibuat di
+  folder temp OS (atau folder yang diberikan pemanggil/uji) dengan nama
+  `cadiag-speed-<pid>-<n>.tmp` dan mode `create_new`, ditulis lalu dibaca
+  berurutan (bawaan 4 MiB, maksimum 64 MiB; rentang wajar 0,1–100000 MB/detik).
+- **Selalu terhapus**: `PenjagaBerkas` menghapus berkas lewat `Drop` pada
+  jalur berhasil, galat, maupun pembatalan. `Pembatalan` diperiksa di setiap
+  potongan 64 KiB sehingga pembatalan menghentikan pekerjaan dan penjaga
+  tetap menghapus berkas. Status berkas dilaporkan (`tidak dibuat`, `dihapus`,
+  atau `GAGAL dihapus`). Uji unit memicu pembatalan deterministik di tengah
+  penulisan dan pembacaan lalu memastikan folder sementara kosong; uji
+  integrasi memastikan hal yang sama lewat API publik.
+- **Rentang dan sumber**: rentang bawaan adalah usulan rancangan CADiag yang
+  lebar ("kewajaran kasar"), belum dikalibrasi data lapangan, dan sumbernya
+  selalu ikut ditampilkan di teks Indonesia dan Inggris. Nilai di luar rentang
+  hanya ditandai di bawah/atas rentang wajar, bukan dinilai.
+- **Tanpa tulis di luar uji**: `src/kecepatan/berkas.rs` satu-satunya modul
+  sumber yang boleh menyentuh berkas tulis; `tests/tanpa_tulis.rs` memindai
+  seluruh sumber secara rekursif untuk memastikan hanya berkas sementara di
+  folder temp yang ditulis, tanpa `remove_dir_all` di kode produksi, tanpa
+  `unsafe`, dan tanpa API tulis sistem/register.
+- **Uji otomatis cepat**: uji memakai durasi 5 ms dan berkas 128 KiB sehingga
+  selesai jauh di bawah 1 detik di Windows tanpa hardware khusus. Alat bukti
+  manual: `cargo run -p cadiag-tests --example kecepatan -- --izinkan-berkas-sementara`.
+
 ## Engine dan probe
 
 `crates/cadiag-probe` menetapkan trait `Probe` (satu probe mengisi satu bagian
