@@ -102,6 +102,10 @@ dependencies = [
 [[package]]
 name = "cadiag-tests"
 version = "0.1.0"
+dependencies = [
+ "cadiag-model",
+ "cadiag-sensors",
+]
 
 [[package]]
 name = "cfg-if"

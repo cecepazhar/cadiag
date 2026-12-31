@@ -530,6 +530,60 @@ resmi LGPL-2.1-or-later) tercatat di bukti tugas CD-017 (`LISENSI-PAWNIO.md`).
   dan `windows.rs` (alasan+tautan, PawnIO terpasang, PawnIO gagal, PawnIO satu-
   satunya sumber suhu).
 
+## Stres CPU aman (`cadiag-tests`)
+
+Tahap 3 (CD-019) menambah tes stres CPU di `crates/cadiag-tests` sesuai
+batas keselamatan 02-Arsitektur bagian 5 (FR-13):
+
+```rust
+use cadiag_tests::{OpsiStres, Pembatalan, SumberSistem, jalankan_stres};
+
+let batal = Pembatalan::baru();
+let hasil = jalankan_stres(
+    SumberSistem::baru(),
+    OpsiStres::baru()
+        .dengan_durasi(std::time::Duration::from_secs(60))
+        .dengan_pembatalan(batal.clone()),
+);
+```
+
+- **Batas keselamatan.** Tes berhenti pada `suhu_henti_c = min(95 °C, batas
+  CPU − 5 °C)`; tanpa batas CPU yang terbaca, batasnya tetap 95 °C. Tanpa
+  bacaan suhu sama sekali, durasi dipotong menjadi 60 detik
+  (`BATAS_WAKTU_TANPA_SUHU`). Batas ini konstanta dan tidak bisa diubah lewat
+  `OpsiStres`.
+- **Sensor hilang.** Bila suhu pernah terbaca lalu sensor gagal/menghilang,
+  tes berhenti segera dengan sebab `SensorSuhuHilang`; suhu yang tidak bisa
+  dipantau tidak dibiarkan berjalan tanpa batas suhu.
+- **Pembatalan.** `Pembatalan` adalah tanda batal berbagi yang selalu
+  disertakan di `OpsiStres`; koordinator memeriksanya setiap maksimal 25 ms.
+  Pembacaan sensor berjalan di thread sampler terpisah yang dilepas, sehingga
+  pembatalan selesai di bawah 1 detik meskipun sensor lambat atau macet.
+- **Pencatatan.** Setiap sampel menyimpan suhu, frekuensi, dan throttling
+  sebagai `Value` (nilai dengan mutu/sumber, atau `tidak tersedia` dengan
+  alasan). Hasil akhir membawa suhu tertinggi, frekuensi tertinggi dan
+  rata-rata, serta throttling (benar bila ada sampel yang melaporkan benar).
+- **Sumber sensor.** Trait `SumberStres` memisahkan sensor dari mesin stres.
+  `SumberSistem` membaca suhu dan throttling dari `cadiag-sensors` (hanya
+  bacaan berlabel `CPU ...`; suhu ACPI yang berlabel bukan pengganti suhu CPU
+  tidak dipakai), frekuensi Windows lewat
+  `CallNtPowerInformation(ProcessorInformation)` (baca saja, satu pembungkus
+  `unsafe` dengan komentar SAFETY) atau Linux lewat baris `cpu MHz`
+  `/proc/cpuinfo`. Batas TjMax belum diekspos `cadiag-sensors`, jadi
+  `batas_cpu_c` `tidak tersedia` beralasan dan batas henti memakai 95 °C.
+- **Tanpa tulis.** Beban CPU memakai aritmetika Rust yang aman; tidak ada
+  penulisan MSR, register, disk, atau driver. Uji `tests/tanpa_tulis.rs`
+  memindai sumber crate untuk API tulis dan memastikan `unsafe` hanya ada di
+  pembungkus frekuensi Windows.
+- **Uji sensor tiruan.** `tests/stres.rs` dan uji unit `src/sumber.rs` berjalan
+  di Windows tanpa hardware khusus: henti pada 95 °C, henti 5 °C di bawah
+  batas CPU, batas mana yang lebih rendah, batas waktu tanpa suhu, sensor
+  hilang, pembatalan di bawah 1 detik (termasuk saat sensor lambat), serta
+  pencatatan frekuensi/suhu/throttling dan alasan nilai yang tidak terbaca.
+
+Tidak ada dependensi pihak ketiga baru: `cadiag-tests` hanya menambah
+dependensi path `cadiag-model` dan `cadiag-sensors`.
+
 ## Engine dan probe
 
 `crates/cadiag-probe` menetapkan trait `Probe` (satu probe mengisi satu bagian

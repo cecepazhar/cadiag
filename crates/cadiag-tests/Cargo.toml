@@ -9,3 +9,5 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+cadiag-model = { path = "../cadiag-model" }
+cadiag-sensors = { path = "../cadiag-sensors" }
