@@ -25,6 +25,7 @@ use crate::probe::{Bagian, DataBagian, Konteks, Probe};
 use crate::ram::baca_ram;
 use crate::sistem::baca_os;
 use crate::software::baca_software;
+use crate::storage::baca_storage;
 
 /// Benar bila tabel SMBIOS di platform ini hanya bisa dibaca administrator.
 const SMBIOS_BUTUH_ADMIN: bool = cfg!(target_os = "linux");
@@ -191,6 +192,23 @@ impl Probe for ProbeSoftware {
     }
 }
 
+/// Probe bagian penyimpanan (disk NVMe, SATA, dan USB lewat `ca-storage`).
+pub struct ProbeStorage;
+
+impl Probe for ProbeStorage {
+    fn bagian(&self) -> Bagian {
+        Bagian::Storage
+    }
+
+    fn nama(&self) -> &'static str {
+        "storage-ca-storage"
+    }
+
+    fn baca(&self, _konteks: &Konteks) -> Result<DataBagian, Reason> {
+        Ok(DataBagian::Storage(baca_storage()?))
+    }
+}
+
 /// Semua probe tahap 2, urut seperti bagian snapshot.
 pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
     vec![
@@ -198,6 +216,7 @@ pub fn probe_tahap2() -> Vec<Arc<dyn Probe>> {
         Arc::new(ProbeRam),
         Arc::new(ProbePapan),
         Arc::new(ProbeGpu),
+        Arc::new(ProbeStorage),
         Arc::new(ProbeBaterai),
         Arc::new(ProbePorts),
         Arc::new(ProbeSensors),

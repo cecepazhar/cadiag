@@ -14,7 +14,8 @@ use std::fmt;
 
 pub use penjaga::{FaseAudio, HITUNG_MUNDUR_MS, PenjagaAudio, VOLUME_MULAI_PERSEN};
 pub use perangkat::{
-    HasilAudio, KetersediaanPerangkat, UjiAudio, jalankan_uji, ketersediaan_perangkat,
+    HasilAudio, KetersediaanPerangkat, UjiAudio, jalankan_uji, jalankan_uji_dengan_batal,
+    ketersediaan_perangkat,
 };
 pub use sinyal::{
     AkumulatorLevel, BacaanLevel, BingkaiStereo, GeneratorNada, GeneratorSapuan, Kanal,

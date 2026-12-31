@@ -102,6 +102,19 @@ pub enum HasilAudio {
 /// perangkat audio nyata; bila tidak ada perangkat, hasilnya
 /// [`HasilAudio::TidakTersedia`] tanpa panic.
 pub fn jalankan_uji(uji: UjiAudio, lapor: &mut dyn FnMut(Teks)) -> HasilAudio {
+    jalankan_uji_dengan_batal(uji, lapor, &|| false)
+}
+
+/// Menjalankan satu tes audio dengan tanda batal tambahan.
+///
+/// `batal` dipanggil selama hitung mundur dan selama pemutaran; bila
+/// mengembalikan `true`, aliran segera ditutup dan hasilnya adalah
+/// [`HasilAudio::TidakTersedia`] dengan alasan dibatalkan.
+pub fn jalankan_uji_dengan_batal(
+    uji: UjiAudio,
+    lapor: &mut dyn FnMut(Teks),
+    batal: &dyn Fn() -> bool,
+) -> HasilAudio {
     let durasi_ms = match uji {
         UjiAudio::Kanal { durasi_ms, .. }
         | UjiAudio::Sapuan { durasi_ms, .. }
@@ -118,8 +131,17 @@ pub fn jalankan_uji(uji: UjiAudio, lapor: &mut dyn FnMut(Teks)) -> HasilAudio {
         if penjaga.fase() != FaseAudio::HitungMundur {
             break;
         }
+        if batal() {
+            return HasilAudio::TidakTersedia {
+                alasan: teks::DIBATALKAN,
+            };
+        }
         lapor(teks::teks_hitung_mundur(detik));
-        std::thread::sleep(Duration::from_millis(1000));
+        if !tunggu(1000, batal) {
+            return HasilAudio::TidakTersedia {
+                alasan: teks::DIBATALKAN,
+            };
+        }
         penjaga.maju(1000);
     }
     if penjaga.fase() != FaseAudio::Memutar {
@@ -136,15 +158,15 @@ pub fn jalankan_uji(uji: UjiAudio, lapor: &mut dyn FnMut(Teks)) -> HasilAudio {
         } => match kanal {
             Kanal::Kiri => {
                 lapor(teks::MULAI_KIRI);
-                putar_nada(kanal, frekuensi_hz, durasi_ms, &penjaga)
+                putar_nada(kanal, frekuensi_hz, durasi_ms, &penjaga, batal)
             }
             Kanal::Kanan => {
                 lapor(teks::MULAI_KANAN);
-                putar_nada(kanal, frekuensi_hz, durasi_ms, &penjaga)
+                putar_nada(kanal, frekuensi_hz, durasi_ms, &penjaga, batal)
             }
             Kanal::Keduanya => {
                 lapor(teks::MULAI_KEDUANYA);
-                putar_nada(kanal, frekuensi_hz, durasi_ms, &penjaga)
+                putar_nada(kanal, frekuensi_hz, durasi_ms, &penjaga, batal)
             }
         },
         UjiAudio::Sapuan {
@@ -153,11 +175,11 @@ pub fn jalankan_uji(uji: UjiAudio, lapor: &mut dyn FnMut(Teks)) -> HasilAudio {
             durasi_ms,
         } => {
             lapor(teks::SAPUAN);
-            putar_sapuan(awal_hz, akhir_hz, durasi_ms, &penjaga)
+            putar_sapuan(awal_hz, akhir_hz, durasi_ms, &penjaga, batal)
         }
         UjiAudio::Mikrofon { durasi_ms } => {
             lapor(teks::MIKROFON);
-            ukur_mikrofon(durasi_ms)
+            ukur_mikrofon(durasi_ms, batal)
         }
     };
     if !matches!(hasil, HasilAudio::TidakTersedia { .. }) {
@@ -165,6 +187,20 @@ pub fn jalankan_uji(uji: UjiAudio, lapor: &mut dyn FnMut(Teks)) -> HasilAudio {
         penjaga.selesaikan();
     }
     hasil
+}
+
+/// Menunggu `ms` milidetik sambil memeriksa pembatalan tiap 50 ms.
+fn tunggu(ms: u32, batal: &dyn Fn() -> bool) -> bool {
+    let mut sisa = ms;
+    while sisa > 0 {
+        if batal() {
+            return false;
+        }
+        let langkah = sisa.min(50);
+        std::thread::sleep(Duration::from_millis(u64::from(langkah)));
+        sisa -= langkah;
+    }
+    !batal()
 }
 
 fn siapkan_keluaran() -> Result<(cpal::Device, SupportedStreamConfig), Teks> {
@@ -198,6 +234,7 @@ fn putar_nada(
     frekuensi_hz: f32,
     durasi_ms: u32,
     penjaga: &PenjagaAudio,
+    batal: &dyn Fn() -> bool,
 ) -> HasilAudio {
     let (device, config) = match siapkan_keluaran() {
         Ok(pasangan) => pasangan,
@@ -230,7 +267,12 @@ fn putar_nada(
             alasan: teks::GAGAL_STREAM,
         };
     }
-    std::thread::sleep(Duration::from_millis(u64::from(durasi_ms)));
+    if !tunggu(durasi_ms, batal) {
+        drop(stream);
+        return HasilAudio::TidakTersedia {
+            alasan: teks::DIBATALKAN,
+        };
+    }
     drop(stream);
     HasilAudio::SelesaiNada {
         kanal,
@@ -240,7 +282,13 @@ fn putar_nada(
     }
 }
 
-fn putar_sapuan(awal_hz: f32, akhir_hz: f32, durasi_ms: u32, penjaga: &PenjagaAudio) -> HasilAudio {
+fn putar_sapuan(
+    awal_hz: f32,
+    akhir_hz: f32,
+    durasi_ms: u32,
+    penjaga: &PenjagaAudio,
+    batal: &dyn Fn() -> bool,
+) -> HasilAudio {
     let (device, config) = match siapkan_keluaran() {
         Ok(pasangan) => pasangan,
         Err(alasan) => return HasilAudio::TidakTersedia { alasan },
@@ -274,7 +322,12 @@ fn putar_sapuan(awal_hz: f32, akhir_hz: f32, durasi_ms: u32, penjaga: &PenjagaAu
             alasan: teks::GAGAL_STREAM,
         };
     }
-    std::thread::sleep(Duration::from_millis(u64::from(durasi_ms)));
+    if !tunggu(durasi_ms, batal) {
+        drop(stream);
+        return HasilAudio::TidakTersedia {
+            alasan: teks::DIBATALKAN,
+        };
+    }
     drop(stream);
     HasilAudio::SelesaiSapuan {
         awal_hz,
@@ -347,7 +400,7 @@ where
     )
 }
 
-fn ukur_mikrofon(durasi_ms: u32) -> HasilAudio {
+fn ukur_mikrofon(durasi_ms: u32, batal: &dyn Fn() -> bool) -> HasilAudio {
     let host = cpal::default_host();
     let device = match host.default_input_device() {
         Some(d) => d,
@@ -375,7 +428,12 @@ fn ukur_mikrofon(durasi_ms: u32) -> HasilAudio {
             alasan: teks::GAGAL_STREAM,
         };
     }
-    std::thread::sleep(Duration::from_millis(u64::from(durasi_ms)));
+    if !tunggu(durasi_ms, batal) {
+        drop(stream);
+        return HasilAudio::TidakTersedia {
+            alasan: teks::DIBATALKAN,
+        };
+    }
     drop(stream);
     let bacaan = match akumulator.lock() {
         Ok(penampung) => penampung.selesai(),
@@ -441,6 +499,30 @@ mod tests {
             "perangkat keluaran={} masukan={}",
             ketersediaan.keluaran, ketersediaan.masukan
         );
+    }
+
+    #[test]
+    fn batal_saat_hitung_mundur_berhenti_tanpa_membuka_perangkat() {
+        let mulai = std::time::Instant::now();
+        let mut laporan = Vec::new();
+        let mut lapor = |teks: Teks| laporan.push(teks);
+        let hasil = jalankan_uji_dengan_batal(
+            UjiAudio::Kanal {
+                kanal: Kanal::Kiri,
+                frekuensi_hz: 440.0,
+                durasi_ms: 1000,
+            },
+            &mut lapor,
+            &|| true,
+        );
+        assert_eq!(
+            hasil,
+            HasilAudio::TidakTersedia {
+                alasan: teks::DIBATALKAN
+            }
+        );
+        assert!(laporan.is_empty());
+        assert!(mulai.elapsed() < Duration::from_millis(500));
     }
 
     #[test]

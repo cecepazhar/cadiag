@@ -3,7 +3,10 @@
 //! Crate ini menghasilkan binary `cadiag` (02-Arsitektur bagian 7). Tahap 1
 //! (CD-006) menetapkan kerangka: pohon 25 perintah, `--json` untuk keluaran
 //! mesin, `--lang id|en` untuk bahasa, kode keluar tetap, dan `cadiag doctor`
-//! yang menampilkan bagian mana yang bisa dan tidak bisa dibaca.
+//! yang menampilkan bagian mana yang bisa dan tidak bisa dibaca. Tahap 3
+//! (CD-023) melengkapi perintah Free: data, `storage`, `test cpu|audio`,
+//! `inspect`, `license`, dan pesan jujur untuk `tui`/`agent` yang runtime-nya
+//! belum ada.
 //!
 //! ```text
 //! cadiag doctor            bagian terbaca atau tidak, dengan alasannya
@@ -20,11 +23,15 @@
 pub mod bagian;
 pub mod bahasa;
 pub mod dokter;
+pub mod identitas;
+pub mod inspeksi;
 pub mod jalan;
 pub mod keluaran;
 pub mod kode;
+pub mod lain;
 pub mod perintah;
 pub mod tampilan;
+pub mod uji;
 
 pub use dokter::{BarisDokter, LaporanDokter, StatusBagian};
 pub use jalan::jalankan;

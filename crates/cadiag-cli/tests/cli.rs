@@ -45,12 +45,7 @@ const BAGIAN: [&str; 11] = [
     "crash",
 ];
 
-const PERINTAH_GRATIS_BELUM_ADA: [&[&str]; 9] = [
-    &["storage"],
-    &["test", "cpu"],
-    &["test", "audio"],
-    &["inspect"],
-    &["license"],
+const PERINTAH_BELUM_TERSEDIA: [&[&str]; 4] = [
     &["agent", "enroll"],
     &["agent", "status"],
     &["agent", "run"],
@@ -233,14 +228,33 @@ fn doctor_json_terurai_dan_lengkap() -> Result<(), Galat> {
         Some("ok"),
         "software harus terbaca sejak CD-014"
     );
+    // Sejak CD-023 storage punya pembaca (ca-storage): terbaca, atau
+    // unavailable dengan alasan nyata (bukan lagi "belum ada pembaca").
+    let storage = cari("storage").ok_or("bagian storage harus ada")?;
+    let storage_status = storage
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    assert!(
+        storage_status == "ok" || storage_status == "unavailable",
+        "status storage: {storage_status}"
+    );
+    if storage_status == "unavailable" {
+        let alasan = storage
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        assert!(!alasan.is_empty());
+        assert_ne!(alasan, "belum ada pembaca untuk bagian ini");
+    }
     assert_eq!(
-        cari("storage")
+        cari("crash")
             .and_then(|e| e.get("status"))
             .and_then(|v| v.as_str()),
         Some("unavailable")
     );
     assert_eq!(
-        cari("storage")
+        cari("crash")
             .and_then(|e| e.get("reason"))
             .and_then(|v| v.as_str()),
         Some("belum ada pembaca untuk bagian ini")
@@ -254,17 +268,15 @@ fn doctor_json_bahasa_inggris() -> Result<(), Galat> {
     assert!(kode_doctor(hasil.kode));
     let nilai = nilai_json(&hasil)?;
     assert_eq!(nilai.get("language").and_then(|v| v.as_str()), Some("en"));
-    let storage = nilai
+    let crash = nilai
         .get("sections")
         .and_then(|v| v.as_array())
         .and_then(|a| {
             a.iter()
-                .find(|e| e.get("name").and_then(|v| v.as_str()) == Some("storage"))
+                .find(|e| e.get("name").and_then(|v| v.as_str()) == Some("crash"))
         });
     assert_eq!(
-        storage
-            .and_then(|v| v.get("reason"))
-            .and_then(|v| v.as_str()),
+        crash.and_then(|v| v.get("reason")).and_then(|v| v.as_str()),
         Some("no reader for this section yet")
     );
     Ok(())
@@ -304,8 +316,8 @@ fn perintah_pro_keluar_4_dan_menyebut_lisensi() -> Result<(), Galat> {
 }
 
 #[test]
-fn perintah_gratis_tanpa_pembaca_keluar_10_dan_json() -> Result<(), Galat> {
-    for perintah in PERINTAH_GRATIS_BELUM_ADA {
+fn perintah_belum_tersedia_keluar_10_dan_json() -> Result<(), Galat> {
+    for perintah in PERINTAH_BELUM_TERSEDIA {
         let mut args = perintah.to_vec();
         args.push("--json");
         let hasil = jalankan(&args)?;
@@ -328,7 +340,11 @@ fn perintah_gratis_tanpa_pembaca_keluar_10_dan_json() -> Result<(), Galat> {
         let manusia = jalankan(perintah)?;
         assert_eq!(manusia.kode, Some(10));
         assert!(manusia.out.is_empty());
-        assert!(manusia.err.contains("not implemented"));
+        assert!(
+            manusia.err.contains("not available") || manusia.err.contains("not in this CORE build"),
+            "{perintah:?}: {}",
+            manusia.err
+        );
     }
     Ok(())
 }
@@ -1017,5 +1033,246 @@ fn json_diterima_sebelum_dan_sesudah_perintah() -> Result<(), Galat> {
     let a = nilai_json(&depan)?;
     let b = nilai_json(&belakang)?;
     assert_eq!(a, b);
+    Ok(())
+}
+
+#[test]
+fn storage_json_terurai_dan_berisi_data_nyata() -> Result<(), Galat> {
+    let hasil = jalankan(&["storage", "--json", "--lang", "en"])?;
+    assert!(
+        matches!(hasil.kode, Some(0) | Some(1) | Some(3)),
+        "kode storage {:?}: {}",
+        hasil.kode,
+        hasil.err
+    );
+    assert!(hasil.err.is_empty(), "storage stderr: {}", hasil.err);
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.section/1")
+    );
+    assert_eq!(
+        nilai.get("section").and_then(|v| v.as_str()),
+        Some("storage")
+    );
+    let data = nilai.get("data").ok_or("data storage tidak ada")?;
+    let disks = data
+        .pointer("/disks/value")
+        .and_then(|v| v.as_array())
+        .ok_or("disks bukan array")?;
+    assert!(!disks.is_empty(), "PC ini punya disk yang harus terbaca");
+    let mut ada_model = false;
+    for disk in disks {
+        let bus = disk
+            .pointer("/bus/value")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        assert!(
+            matches!(bus, "nvme" | "sata" | "usb"),
+            "bus tidak dikenal: {bus}"
+        );
+        let model = disk.pointer("/model");
+        let ada = model
+            .and_then(|v| v.get("value"))
+            .and_then(|v| v.as_str())
+            .is_some();
+        let alasan = model
+            .and_then(|v| v.get("reason"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        assert!(
+            ada || !alasan.is_empty(),
+            "model disk harus berisi nilai atau alasan"
+        );
+        ada_model |= ada;
+    }
+    assert!(ada_model, "minimal satu disk harus punya model terbaca");
+    Ok(())
+}
+
+#[test]
+fn storage_manusia_mengikuti_bahasa() -> Result<(), Galat> {
+    let id = jalankan(&["--lang", "id", "storage"])?;
+    assert!(matches!(id.kode, Some(0) | Some(1) | Some(3)));
+    assert!(id.out.contains("CADiag"), "id: {}", id.out);
+    let en = jalankan(&["--lang", "en", "storage"])?;
+    assert!(matches!(en.kode, Some(0) | Some(1) | Some(3)));
+    assert!(en.out.contains("Disks"), "en: {}", en.out);
+    Ok(())
+}
+
+#[test]
+fn license_free_jujur_dua_bahasa() -> Result<(), Galat> {
+    let hasil = jalankan(&["license", "--json", "--lang", "en"])?;
+    assert_eq!(hasil.kode, Some(0));
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.license/1")
+    );
+    assert_eq!(nilai.get("tier").and_then(|v| v.as_str()), Some("free"));
+    assert_eq!(nilai.get("licensed").and_then(|v| v.as_bool()), Some(false));
+    assert!(
+        nilai
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .contains("no Pro licence")
+    );
+
+    let id = jalankan(&["--lang", "id", "license"])?;
+    assert_eq!(id.kode, Some(0));
+    assert!(id.out.contains("belum ada lisensi Pro"));
+    let en = jalankan(&["--lang", "en", "license"])?;
+    assert_eq!(en.kode, Some(0));
+    assert!(en.out.contains("no Pro licence"));
+
+    // Perintah Pro tetap keluar 4: license bukan jalan pintas.
+    assert_eq!(jalankan(&["report"])?.kode, Some(4));
+    Ok(())
+}
+
+#[test]
+fn test_audio_tanpa_play_aman_dan_dua_bahasa() -> Result<(), Galat> {
+    let hasil = jalankan(&["test", "audio", "--json", "--lang", "en"])?;
+    assert_eq!(hasil.kode, Some(0), "{}", hasil.err);
+    assert!(hasil.err.is_empty());
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.test.audio/1")
+    );
+    assert_eq!(nilai.get("played").and_then(|v| v.as_bool()), Some(false));
+    assert_eq!(
+        nilai.get("status").and_then(|v| v.as_str()),
+        Some("dry_run")
+    );
+
+    let id = jalankan(&["--lang", "id", "test", "audio"])?;
+    assert_eq!(id.kode, Some(0));
+    assert!(id.out.contains("Suara tidak diputar"));
+    let en = jalankan(&["--lang", "en", "test", "audio", "--mode", "mic"])?;
+    assert_eq!(en.kode, Some(0));
+    assert!(en.out.contains("No sound played"));
+    Ok(())
+}
+
+#[test]
+fn inspect_json_memuat_snapshot_dan_penilaian() -> Result<(), Galat> {
+    let hasil = jalankan(&["inspect", "--json", "--lang", "en"])?;
+    assert!(
+        matches!(hasil.kode, Some(0) | Some(1) | Some(2) | Some(3)),
+        "kode inspect {:?}: {}",
+        hasil.kode,
+        hasil.err
+    );
+    assert!(hasil.err.is_empty(), "inspect stderr: {}", hasil.err);
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.inspect/1")
+    );
+    let rating = nilai
+        .get("rating")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    assert!(matches!(rating, "A" | "B" | "C" | "D" | "?"));
+    let snapshot = nilai.get("snapshot").ok_or("snapshot tidak ada")?;
+    assert_eq!(
+        snapshot.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.snapshot/1")
+    );
+    let id_mesin = snapshot
+        .get("machine_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    assert_eq!(id_mesin.len(), 64);
+    assert!(nilai.get("assessment").is_some());
+    Ok(())
+}
+
+#[test]
+fn inspect_manusia_menyebut_nilai_dan_bagian() -> Result<(), Galat> {
+    let id = jalankan(&["--lang", "id", "inspect"])?;
+    assert!(matches!(id.kode, Some(0) | Some(1) | Some(2) | Some(3)));
+    assert!(id.out.contains("Nilai:"), "{}", id.out);
+    assert!(id.out.contains("Temuan"), "{}", id.out);
+    let en = jalankan(&["--lang", "en", "inspect"])?;
+    assert!(matches!(en.kode, Some(0) | Some(1) | Some(2) | Some(3)));
+    assert!(en.out.contains("Rating:"), "{}", en.out);
+    assert!(en.out.contains("Findings"), "{}", en.out);
+    Ok(())
+}
+
+#[test]
+fn test_cpu_satu_detik_json_dan_manusia() -> Result<(), Galat> {
+    let hasil = jalankan(&["test", "cpu", "--seconds", "1", "--json"])?;
+    assert!(
+        matches!(hasil.kode, Some(0) | Some(1)),
+        "kode test cpu {:?}: {}",
+        hasil.kode,
+        hasil.err
+    );
+    assert!(hasil.err.is_empty(), "test cpu stderr: {}", hasil.err);
+    let nilai = nilai_json(&hasil)?;
+    assert_eq!(
+        nilai.get("schema").and_then(|v| v.as_str()),
+        Some("cadiag.test.cpu/1")
+    );
+    let sebab = nilai
+        .get("stopped_by")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    assert!(
+        matches!(
+            sebab,
+            "waktu_habis" | "suhu_batas" | "dibatalkan" | "sensor_suhu_hilang"
+        ),
+        "sebab: {sebab}"
+    );
+    let durasi = nilai
+        .get("duration_ms")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    assert!((500..=5_000).contains(&durasi), "durasi {durasi} ms");
+    let threads = nilai.get("threads").and_then(|v| v.as_u64()).unwrap_or(0);
+    assert!(threads >= 1);
+
+    let id = jalankan(&["--lang", "id", "test", "cpu", "--seconds", "1"])?;
+    assert!(matches!(id.kode, Some(0) | Some(1)));
+    assert!(id.out.contains("Berhenti karena:"), "{}", id.out);
+    let en = jalankan(&["--lang", "en", "test", "cpu", "--seconds", "1"])?;
+    assert!(matches!(en.kode, Some(0) | Some(1)));
+    assert!(en.out.contains("Stopped by:"), "{}", en.out);
+    Ok(())
+}
+
+#[test]
+fn bantuan_subperintah_baru_dua_bahasa() -> Result<(), Galat> {
+    let id = jalankan(&["--lang", "id", "test", "cpu", "--help"])?;
+    assert_eq!(id.kode, Some(0));
+    assert!(id.out.contains("--seconds"), "{}", id.out);
+    assert!(id.out.contains("Lama stres"), "{}", id.out);
+    let en = jalankan(&["--lang", "en", "test", "audio", "--help"])?;
+    assert_eq!(en.kode, Some(0));
+    assert!(en.out.contains("--play"), "{}", en.out);
+    assert!(en.out.contains("Actually play sound"), "{}", en.out);
+    Ok(())
+}
+
+#[test]
+fn tui_dan_agent_jujur_belum_ada() -> Result<(), Galat> {
+    let tui = jalankan(&["tui", "--json", "--lang", "en"])?;
+    assert_eq!(tui.kode, Some(10));
+    let nilai = nilai_json(&tui)?;
+    assert_eq!(
+        nilai
+            .get("error")
+            .and_then(|v| v.get("code"))
+            .and_then(|v| v.as_str()),
+        Some("belum_tersedia")
+    );
+    let agen = jalankan(&["agent", "run", "--json"])?;
+    assert_eq!(agen.kode, Some(10));
     Ok(())
 }

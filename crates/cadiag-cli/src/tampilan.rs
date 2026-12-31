@@ -7,12 +7,13 @@
 use std::fmt;
 
 use cadiag_model::{
-    Battery, Board, Cpu, FanReading, Gpu, GpuAdapter, MemorySlot, Monitor, NetworkAdapter, Os,
-    PciDevice, Ports, Quality, Ram, Section, Sensors, Software, SoftwareEntry, TemperatureReading,
-    UsbDevice, Value, VoltageReading,
+    Battery, Board, Cpu, Disk, FanReading, Gpu, GpuAdapter, MemorySlot, Monitor, NetworkAdapter,
+    Os, PciDevice, Ports, Quality, Ram, Section, Sensors, Software, SoftwareEntry, Storage,
+    TemperatureReading, UsbDevice, Value, VoltageReading,
 };
 use cadiag_probe::ports::dugaan_usb_lambat;
 use cadiag_rules::{Bahasa, Teks};
+use cadiag_tests::{HasilStres, SebabBerhenti};
 
 /// Label dua bahasa.
 fn l(bahasa: Bahasa, id: &'static str, en: &'static str) -> &'static str {
@@ -799,6 +800,160 @@ pub fn ringkasan_manusia(
     t.push('\n');
     t.push_str(&bagian_atau_alasan(os, |o| os_baris(o, bahasa), bahasa));
     t.push('\n');
+    t
+}
+
+/// Satu disk untuk `cadiag storage`.
+fn disk_manusia(d: &Disk, nomor: usize, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("  {nomor}. {}\n", ringkas(&d.model, bahasa)));
+    for (label, isi) in [
+        (l(bahasa, "Bus", "Bus"), nilai(&d.bus, bahasa)),
+        (
+            l(bahasa, "Kapasitas", "Capacity"),
+            nilai_byte(&d.capacity_bytes, bahasa),
+        ),
+        (
+            l(bahasa, "Firmware", "Firmware"),
+            nilai(&d.firmware, bahasa),
+        ),
+        (
+            l(bahasa, "Peringatan kritis", "Critical warning"),
+            nilai(&d.critical_warning, bahasa),
+        ),
+        (
+            l(bahasa, "Persentase terpakai", "Percentage used"),
+            nilai_satuan(&d.percentage_used, "%", bahasa),
+        ),
+        (
+            l(bahasa, "Kesalahan media", "Media errors"),
+            nilai(&d.media_errors, bahasa),
+        ),
+        (
+            l(bahasa, "Suhu", "Temperature"),
+            nilai_satuan(&d.temperature_c, " °C", bahasa),
+        ),
+        (
+            l(bahasa, "Jam menyala", "Power-on hours"),
+            nilai(&d.power_on_hours, bahasa),
+        ),
+        (
+            l(bahasa, "Sektor dialokasikan ulang", "Reallocated sectors"),
+            nilai(&d.reallocated_sectors, bahasa),
+        ),
+        (
+            l(bahasa, "Sektor tertunda", "Pending sectors"),
+            nilai(&d.pending_sectors, bahasa),
+        ),
+        (
+            l(bahasa, "Sektor tak terkoreksi", "Uncorrectable sectors"),
+            nilai(&d.uncorrectable_sectors, bahasa),
+        ),
+    ] {
+        t.push_str(&format!("     {label}: {isi}\n"));
+    }
+    t
+}
+
+/// Keluaran manusia untuk `cadiag storage`: daftar disk dan ringkasan SMART.
+pub fn storage_manusia(storage: &Storage, versi: &str, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("CADiag {versi} - storage\n"));
+    let judul = l(bahasa, "Disk", "Disks");
+    match &storage.disks {
+        Value::Present { value, .. } => {
+            t.push_str(&format!("{judul} ({}):\n", value.len()));
+            for (i, d) in value.iter().enumerate() {
+                t.push_str(&disk_manusia(d, i + 1, bahasa));
+            }
+            if value.is_empty() {
+                t.push_str(&format!(
+                    "{}\n",
+                    l(
+                        bahasa,
+                        "tidak ada disk NVMe/SATA/USB yang dilaporkan",
+                        "no NVMe/SATA/USB disks reported"
+                    )
+                ));
+            }
+        }
+        Value::Absent { reason } => {
+            t.push_str(&format!(
+                "{judul}: {}\n",
+                tidak_tersedia(reason.as_str(), bahasa)
+            ));
+        }
+    }
+    t
+}
+
+/// Nama sebab berhenti stres mengikuti bahasa.
+fn sebab_stres(sebab: SebabBerhenti, bahasa: Bahasa) -> &'static str {
+    match (sebab, bahasa) {
+        (SebabBerhenti::SuhuBatas, Bahasa::Indonesia) => "suhu mencapai batas henti",
+        (SebabBerhenti::SuhuBatas, Bahasa::Inggris) => "temperature reached stop limit",
+        (SebabBerhenti::WaktuHabis, Bahasa::Indonesia) => "durasi habis",
+        (SebabBerhenti::WaktuHabis, Bahasa::Inggris) => "duration elapsed",
+        (SebabBerhenti::Dibatalkan, Bahasa::Indonesia) => "dibatalkan pengguna",
+        (SebabBerhenti::Dibatalkan, Bahasa::Inggris) => "cancelled by user",
+        (SebabBerhenti::SensorSuhuHilang, Bahasa::Indonesia) => "sensor suhu hilang",
+        (SebabBerhenti::SensorSuhuHilang, Bahasa::Inggris) => "temperature sensor lost",
+    }
+}
+
+/// Keluaran manusia untuk `cadiag test cpu`.
+pub fn stres_manusia(hasil: &HasilStres, versi: &str, bahasa: Bahasa) -> String {
+    let mut t = String::new();
+    t.push_str(&format!("CADiag {versi} - test cpu\n"));
+    for (label, isi) in [
+        (
+            l(bahasa, "Berhenti karena", "Stopped by"),
+            sebab_stres(hasil.sebab_berhenti, bahasa).to_string(),
+        ),
+        (
+            l(bahasa, "Durasi", "Duration"),
+            format!("{} ms", hasil.durasi_ms),
+        ),
+        (
+            l(bahasa, "Batas suhu henti", "Stop temperature"),
+            format!("{:.1} °C", hasil.suhu_henti_c),
+        ),
+        (
+            l(bahasa, "Batas suhu CPU", "CPU temperature limit"),
+            nilai_satuan(&hasil.batas_cpu_c, " °C", bahasa),
+        ),
+        (
+            l(bahasa, "Suhu tertinggi", "Maximum temperature"),
+            nilai_satuan(&hasil.suhu_tertinggi_c, " °C", bahasa),
+        ),
+        (
+            l(bahasa, "Frekuensi tertinggi", "Maximum frequency"),
+            nilai_satuan(&hasil.frekuensi_tertinggi_mhz, " MHz", bahasa),
+        ),
+        (
+            l(bahasa, "Frekuensi rata-rata", "Average frequency"),
+            nilai_satuan(&hasil.frekuensi_rata_mhz, " MHz", bahasa),
+        ),
+        (
+            l(bahasa, "Throttling", "Throttling"),
+            match &hasil.throttling {
+                Value::Present { value, quality, .. } => {
+                    format!("{} ({})", ya_tidak(*value, bahasa), mutu(*quality, bahasa))
+                }
+                Value::Absent { reason } => tidak_tersedia(reason.as_str(), bahasa),
+            },
+        ),
+        (
+            l(bahasa, "Thread beban", "Load threads"),
+            hasil.jumlah_thread.to_string(),
+        ),
+        (
+            l(bahasa, "Sampel", "Samples"),
+            hasil.sampel.len().to_string(),
+        ),
+    ] {
+        t.push_str(&format!("{label}: {isi}\n"));
+    }
     t
 }
 

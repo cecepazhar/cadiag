@@ -76,6 +76,7 @@ pub mod rpmdb;
 pub mod sistem;
 pub mod smbios;
 pub mod software;
+pub mod storage;
 mod tabel;
 
 pub use hak::adalah_admin;
@@ -83,5 +84,13 @@ pub use jalankan::{BATAS_BAKU, Gagal, HasilProbe, SebabGagal, jalankan_semua};
 pub use probe::{Bagian, DataBagian, Konteks, Probe};
 pub use probes::{
     ProbeBaterai, ProbeCpu, ProbeGpu, ProbeOs, ProbePapan, ProbePorts, ProbeRam, ProbeSensors,
-    ProbeSoftware, probe_tahap2,
+    ProbeSoftware, ProbeStorage, probe_tahap2,
 };
+
+/// Tabel SMBIOS mentah dari platform, hanya baca.
+///
+/// Dipakai pemanggil yang perlu menghitung identitas mesin (03 bagian 1);
+/// parser dan probe tetap memakai [`smbios`].
+pub fn tabel_smbios_mentah() -> Result<Vec<u8>, cadiag_model::Reason> {
+    crate::plat::tabel_smbios()
+}
